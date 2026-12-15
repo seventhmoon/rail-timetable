@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Deterministic schema and chronological validator for `.timetable.json` specifications."""
+
+from __future__ import annotations
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Set, Tuple
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from lib.presets import LAYOUT_TYPES, PRESETS, resolve_style  # noqa: E402
+from lib.svg_primitives import parse_time_to_minutes  # noqa: E402
+
+HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def _check_color(val: Any, ctx: str, errors: List[str]) -> None:
+    if val is not None and (not isinstance(val, str) or not HEX_COLOR_RE.match(val.strip())):
+        errors.append(f"{ctx}: invalid hex color '{val}' (expected #RGB or #RRGGBB)")
+
+
+def _validate_panel_hours(
+    hours: Any,
+    train_types: Dict[str, Any],
+    destinations: Dict[str, Any],
+    ctx: str,
+    errors: List[str],
+    warnings: List[str],
+) -> None:
+    if not isinstance(hours, list) or len(hours) == 0:
+        errors.append(f"{ctx}: `hours` must be a non-empty array of hour rows.")
+        return
+
+    seen_hours: Set[int] = set()
+    for hi, hrow in enumerate(hours):
+        hctx = f"{ctx}.hours[{hi}]"
+        if not isinstance(hrow, dict) or "hour" not in hrow:
+            errors.append(f"{hctx}: missing integer `hour` field.")
+            continue
+        hr = hrow["hour"]
+        if not isinstance(hr, int) or hr < 0 or hr > 27:
+            errors.append(f"{hctx}: `hour` '{hr}' must be an integer 0..27.")
+            continue
+        if hr in seen_hours:
+            warnings.append(f"{hctx}: duplicate hour row '{hr}'.")
+        seen_hours.add(hr)
+
+        deps = hrow.get("departures") or []
+        if not isinstance(deps, list):
+            errors.append(f"{hctx}: `departures` must be a list.")
+            continue
+
+        prev_min = -1
+        for di, dep in enumerate(deps):
+            dctx = f"{hctx}.departures[{di}]"
+            if isinstance(dep, int):
+                if dep < 0 or dep > 59:
+                    errors.append(f"{dctx}: minute {dep} out of range 0..59.")
+                if dep < prev_min:
+                    warnings.append(f"{dctx}: minute {dep:02d} is out of chronological order after {prev_min:02d}.")
+                prev_min = dep
+            elif isinstance(dep, str):
+                if dep.strip() not in ("—", "-", "pass") and dep.strip().isdigit():
+                    mv = int(dep.strip())
+                    if mv < 0 or mv > 59:
+                        errors.append(f"{dctx}: minute '{dep}' out of range 0..59.")
+            elif isinstance(dep, dict):
+                is_pass = bool(dep.get("pass")) or str(dep.get("minute", "")).strip() in ("—", "-")
+                if not is_pass:
+                    mv = dep.get("minute")
+                    if mv is None:
+                        errors.append(f"{dctx}: departure object requires `minute` (0..59) or `pass: true`.")
+                    else:
+                        try:
+                            m_int = int(mv)
+                            if m_int < 0 or m_int > 59:
+                                errors.append(f"{dctx}: minute {m_int} out of range 0..59.")
+                            if m_int < prev_min:
+                                warnings.append(
+                                    f"{dctx}: minute {m_int:02d} is out of chronological order after {prev_min:02d}."
+                                )
+                            prev_min = m_int
+                        except (TypeError, ValueError):
+                            errors.append(f"{dctx}: invalid `minute` value '{mv}'.")
+                tt = dep.get("type")
+                if tt and train_types and tt not in train_types:
+                    warnings.append(f"{dctx}: unknown train `type` '{tt}' (not declared in `train_types`).")
+                dst = dep.get("dest")
+                if dst and destinations and dst not in destinations:
+                    # Allow raw single-kanji symbols even if not in destinations dict, just warn softly
+                    pass
+                _check_color(dep.get("color"), f"{dctx}.color", errors)
+            else:
+                errors.append(f"{dctx}: invalid departure entry '{dep}'.")
+
+
+def validate_timetable_dict(spec: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """Validate a `.timetable.json` dict. Returns (errors, warnings)."""
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    if not isinstance(spec, dict):
+        return (["Root of specification must be a JSON object."], [])
+
+    style_in = spec.get("style") or {}
+    preset = style_in.get("preset")
+    if preset and preset not in PRESETS:
+        warnings.append(
+            f"style.preset '{preset}' is not a built-in preset ({', '.join(sorted(PRESETS))}); falling back to 'jr_east'."
+        )
+    for ck in ("background", "header_bg", "accent_color"):
+        _check_color(style_in.get(ck), f"style.{ck}", errors)
+
+    layout_in = spec.get("layout") or {}
+    ltype = layout_in.get("type")
+    if ltype and ltype not in LAYOUT_TYPES:
+        errors.append(f"layout.type '{ltype}' must be one of: {', '.join(sorted(LAYOUT_TYPES))}")
+
+    resolved = resolve_style(spec)
+    eff_layout = resolved["layout_type"]
+
+    # Validate train_types
+    train_types = spec.get("train_types") or {}
+    if isinstance(train_types, dict):
+        for tid, tcfg in train_types.items():
+            if isinstance(tcfg, dict):
+                _check_color(tcfg.get("color"), f"train_types.{tid}.color", errors)
+    else:
+        errors.append("`train_types` must be an object mapping type_id -> definition.")
+        train_types = {}
+
+    destinations = spec.get("destinations") or {}
+    if not isinstance(destinations, dict):
+        errors.append("`destinations` must be an object mapping code -> destination name.")
+        destinations = {}
+
+    if eff_layout == "station_matrix":
+        panels = spec.get("panels")
+        if panels is not None:
+            if not isinstance(panels, list) or len(panels) == 0:
+                errors.append("`panels` must be a non-empty array of timetable panel objects.")
+            else:
+                for pi, pnl in enumerate(panels):
+                    _validate_panel_hours(
+                        pnl.get("hours"),
+                        train_types,
+                        destinations,
+                        f"panels[{pi}]",
+                        errors,
+                        warnings,
+                    )
+        else:
+            _validate_panel_hours(
+                spec.get("hours"),
+                train_types,
+                destinations,
+                "root",
+                errors,
+                warnings,
+            )
+
+    elif eff_layout in ("line_jikokuhyo", "train_diagram"):
+        stations = spec.get("stations")
+        if not isinstance(stations, list) or len(stations) < 2:
+            errors.append(f"Layout '{eff_layout}' requires `stations` array with at least 2 stations.")
+            return (errors, warnings)
+
+        station_ids: Set[str] = set()
+        for si, st in enumerate(stations):
+            if not isinstance(st, dict) or not st.get("id"):
+                errors.append(f"stations[{si}] requires a string `id`.")
+                continue
+            sid = str(st["id"])
+            if sid in station_ids:
+                errors.append(f"Duplicate station id '{sid}'.")
+            station_ids.add(sid)
+
+        trains = spec.get("trains")
+        if not isinstance(trains, list) or len(trains) == 0:
+            errors.append(f"Layout '{eff_layout}' requires a non-empty `trains` array.")
+            return (errors, warnings)
+
+        for ti, tr in enumerate(trains):
+            tctx = f"trains[{ti}] ({tr.get('number') or tr.get('id') or ti})"
+            _check_color(tr.get("color"), f"{tctx}.color", errors)
+            tt = tr.get("type")
+            if tt and train_types and tt not in train_types:
+                warnings.append(f"{tctx}: unknown train `type` '{tt}'.")
+            times = tr.get("times") or tr.get("stops")
+            if not isinstance(times, dict) or not times:
+                errors.append(f"{tctx}: requires non-empty `times` object mapping station_id -> time.")
+                continue
+            valid_time_count = 0
+            for sid, tval in times.items():
+                if sid not in station_ids:
+                    errors.append(f"{tctx}.times references unknown station id '{sid}'.")
+                    continue
+                if isinstance(tval, dict):
+                    for k in ("arr", "dep"):
+                        if tval.get(k) and parse_time_to_minutes(str(tval[k])) is not None:
+                            valid_time_count += 1
+                elif isinstance(tval, str):
+                    if parse_time_to_minutes(tval) is not None:
+                        valid_time_count += 1
+            if eff_layout == "train_diagram" and valid_time_count < 2:
+                warnings.append(f"{tctx}: fewer than 2 numeric HH:MM timestamps to plot on `train_diagram`.")
+
+    return (errors, warnings)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Validate a .timetable.json specification.")
+    parser.add_argument("spec", type=Path, help="Path to .timetable.json file")
+    parser.add_argument("--strict", action="store_true", help="Treat warnings as errors")
+    args = parser.parse_args()
+
+    if not args.spec.exists():
+        print(f"ERROR: File not found: {args.spec}", file=sys.stderr)
+        return 1
+
+    try:
+        data = json.loads(args.spec.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"ERROR: Invalid JSON in {args.spec}: {exc}", file=sys.stderr)
+        return 1
+
+    errors, warnings = validate_timetable_dict(data)
+    for w in warnings:
+        print(f"WARN:  {w}")
+    for e in errors:
+        print(f"ERROR: {e}", file=sys.stderr)
+
+    if errors or (args.strict and warnings):
+        print(f"\nValidation FAILED ({len(errors)} error(s), {len(warnings)} warning(s)).", file=sys.stderr)
+        return 1
+
+    resolved = resolve_style(data)
+    print(
+        f"OK: {args.spec.name} is valid "
+        f"(preset='{resolved['preset']}', layout='{resolved['layout_type']}', warnings={len(warnings)})."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

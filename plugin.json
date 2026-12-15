@@ -1,0 +1,18 @@
+{
+  "name": "rail-timetable",
+  "displayName": "Rail & Transit Timetable Designer",
+  "version": "0.1.0",
+  "description": "Designs and renders publication-grade railway, subway, and transit timetables in SVG, PDF, PNG, and interactive HTML — supporting Station Departure Wall Boards (駅時刻表, single & dual Weekday/Holiday posters), Line Jikokuhyo Tables (列車時刻表), and Train Operation Diagrams / Dia (ダイヤグラム) across 29 Japanese company presets.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Fung Lam",
+    "url": "https://github.com/seventhmoon"
+  },
+  "homepage": "https://github.com/seventhmoon/rail-timetable",
+  "repository": "https://github.com/seventhmoon/rail-timetable",
+  "suggestedPrompts": [
+    "Create a Minatomirai / Tokyu style weekday station departure timetable poster with boxed Limited Express minutes and passing dashes",
+    "Generate a JR East style station timetable for Tokyo Station Chuo Line Rapid in SVG, PDF, PNG, and interactive HTML",
+    "Draw a Hankyu-style dual Weekday & Holiday station timetable poster and an Odakyu morning peak overtake Dia (ダイヤグラム)"
+  ]
+}
