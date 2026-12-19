@@ -22,6 +22,7 @@ from lib.html_viewer import build_interactive_html  # noqa: E402
 from lib.presets import PRESETS  # noqa: E402
 from lib.svg_primitives import SvgCanvas, contrast_ratio, fit_text, fmt, sanitize_color, sanitize_font_family  # noqa: E402
 from render_timetable import compile_timetable  # noqa: E402
+from slice_photo import compute_crop_boxes, slice_photo  # noqa: E402
 from validate_timetable import audit_contrast_warnings, validate_timetable_dict  # noqa: E402
 
 
@@ -170,6 +171,51 @@ class TimetableSecurityTests(unittest.TestCase):
         }
         a11y_warns = audit_contrast_warnings(low_contrast_spec)
         self.assertTrue(any("low contrast" in w for w in a11y_warns))
+
+    def test_slice_photo_crop_boxes_and_bounds(self) -> None:
+        boxes = compute_crop_boxes(1200, 2400, rows=4, cols=2, overlap=0.10)
+        self.assertEqual(len(boxes), 8)
+        self.assertEqual(boxes[0]["x"], 0)
+        self.assertEqual(boxes[0]["y"], 0)
+        self.assertEqual(boxes[-1]["x"] + boxes[-1]["w"], 1200)
+        self.assertEqual(boxes[-1]["y"] + boxes[-1]["h"], 2400)
+        # Adjacent rows must overlap
+        self.assertGreater(boxes[0]["y"] + boxes[0]["h"], boxes[2]["y"])
+
+        with self.assertRaises(ValueError):
+            compute_crop_boxes(1000, 1000, rows=0)
+        with self.assertRaises(ValueError):
+            compute_crop_boxes(1000, 1000, overlap=0.5)
+
+        # End-to-end slice test on a valid stdlib-generated 32x64 PNG
+        import struct
+        import zlib
+
+        def _make_png(w: int, h: int) -> bytes:
+            def _chunk(tag: bytes, data: bytes) -> bytes:
+                return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+            raw = b"".join(b"\x00" + b"\x20\x40\x60" * w for _ in range(h))
+            return (
+                b"\x89PNG\r\n\x1a\n"
+                + _chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + _chunk(b"IDAT", zlib.compress(raw))
+                + _chunk(b"IEND", b"")
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "sample.png"
+            src.write_bytes(_make_png(32, 64))
+            out_dir = Path(td) / "strips"
+            try:
+                manifest = slice_photo(src, out_dir, rows=2, cols=1, overlap=0.1)
+            except RuntimeError as exc:
+                if "No image slicing backend" in str(exc):
+                    self.skipTest(str(exc))
+                raise
+            self.assertEqual(len(manifest["tiles"]), 2)
+            for t in manifest["tiles"]:
+                self.assertTrue(Path(t["path"]).exists())
 
 
 class AllPresetsAndExamplesRegressionTests(unittest.TestCase):

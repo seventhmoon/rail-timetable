@@ -161,7 +161,11 @@ ln -s "$(pwd)/rail-timetable" ~/.gemini/config/plugins/rail-timetable
 All scripts live under `skills/rail-timetable/scripts/` and require **only Python 3.9+ standard library**:
 
 ```bash
-# 0. (Optional) Extract station_matrix, line_jikokuhyo, train_diagram, headway_card, abfahrtsplan, or departure_board from a GTFS .zip feed
+# 0a. (Optional) Slice a dense station wall photo into overlapping high-res strips for OCR
+python3 skills/rail-timetable/scripts/slice_photo.py /path/to/station_photo.jpg \
+  --strips 4 --overlap 0.12 -o ./strips
+
+# 0b. (Optional) Extract station_matrix, line_jikokuhyo, train_diagram, headway_card, abfahrtsplan, or departure_board from a GTFS .zip feed
 python3 skills/rail-timetable/scripts/gtfs_timetable.py /path/to/gtfs.zip \
   --route "Tokaido" --stop "Shinagawa" --mode headway_card -o shinagawa-headway.timetable.json
 
@@ -198,8 +202,10 @@ rail-timetable/
         │   ├── validate_timetable.py               # Schema, chronological & --a11y contrast validator
         │   ├── export_timetable.py                 # Zero-pip PDF & high-DPI PNG exporter
         │   ├── gtfs_timetable.py                   # Zero-pip 6-mode GTFS .zip timetable extractor
+        │   ├── slice_photo.py                      # Zero-pip photo/scan strip & grid slicer for OCR
         │   └── lib/                                # 39 presets, cell primitives, & 9 layout engines
         ├── references/
+        │   ├── photo-digitization.md               # Photo/scan/PDF digitization & checksum QA guide
         │   ├── schema.md                           # Full .timetable.json specification
         │   ├── timetable.schema.json               # Formal JSON Schema (Draft 2020-12) for IDEs
         │   ├── style-catalog.md                    # Operator cell grammars & 39 preset palettes

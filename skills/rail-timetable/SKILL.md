@@ -44,17 +44,24 @@ If the user has not specified whether they want a **single-station departure boa
 
 ---
 
-### Step 2: Gather & Verify Live Timetable Data (Official Websites + GTFS)
+### Step 2: Gather & Verify Live Timetable Data (Photo/Scan, GTFS, or Official Websites)
 
 **Never invent departure times from pretraining memory** for real-world stations or trains — Japanese `ダイヤ改正` (annual March timetable revisions) and seasonal adjustments change exact minutes, destinations, and train types.
 
-Verify live timetable data in this priority order (recipes in [Data Research Playbook](./references/data-research-playbook.md)):
-1. **GTFS Feeds**: If a GTFS `.zip` or folder is available, run [`gtfs_timetable.py`](./scripts/gtfs_timetable.py):
+Verify timetable data in this priority order:
+1. **User-Attached Photo, Screenshot, or Scanned PDF** (see [Photo Digitization Guide](./references/photo-digitization.md)):
+   - For dense station wall boards or high-resolution phone photos, **slice into overlapping high-res strips first** using [`slice_photo.py`](./scripts/slice_photo.py) before transcribing:
+     ```bash
+     python3 <path/to/skill>/scripts/slice_photo.py <photo.jpg> --strips 4 --overlap 0.12 -o ./strips
+     ```
+   - Read each strip with `read_file` at full legibility. Never guess glared-out or blurry minutes — cross-verify online or explicitly flag uncertain cells to the user.
+   - Support both **Faithful Restoration** (glare-free vector/PNG matching the original board) and **Style Transfer / Bilingual Redesign** (re-rendering the photo's schedule in any of the 39 presets or 9 layouts).
+2. **GTFS Feeds**: If a GTFS `.zip` or folder is available, run [`gtfs_timetable.py`](./scripts/gtfs_timetable.py) (supports 6 modes: `station_matrix`, `line_jikokuhyo`, `train_diagram`, `headway_card`, `abfahrtsplan`, `departure_board`):
    ```bash
    python3 <path/to/skill>/scripts/gtfs_timetable.py <feed.zip> --route "<name>" --stop "<station>" --mode station_matrix -o draft.timetable.json
    ```
-2. **Official Operator Timetable Pages & Posters**: Fetch the station's current HTML timetable or official PDF/JPG poster (e.g., `timetables.jreast.co.jp`, `mm21railway.co.jp`, `tokyu.co.jp`, `mynet.jr-odekake.net`, `hankyu.co.jp`, `tokyometro.jp`) and parse every hour row, train-type class, destination abbreviation, and footnote accurately.
-3. **Custom / Fictional / Simulation Timetables**: Construct clockface (`パターンダイヤ`, e.g., 15-min or 20-min Takt) schedules with realistic overtake dwell times and consistent destination codes.
+3. **Official Operator Timetable Pages & Posters**: Fetch the station's current HTML timetable or official PDF/JPG poster (recipes in [Data Research Playbook](./references/data-research-playbook.md)) and parse every hour row, train-type class, destination abbreviation, and footnote accurately.
+4. **Custom / Fictional / Simulation Timetables**: Construct clockface (`パターンダイヤ`, e.g., 15-min or 20-min Takt) schedules with realistic overtake dwell times and consistent destination codes.
 
 ---
 
@@ -94,12 +101,14 @@ Always inspect the rendered `.png` visually with `read_file` before presenting o
 1. **Header & Footer Clearance**: Station title, line, direction, effective date, and operator name must never overlap; bottom legend items must wrap cleanly inside the legend frame.
 2. **Cell Legibility**: Superscript destination/type codes (`特踊`, `Q渋`), framed/filled boxes (`[36]`), and attention marks (`●`, `■`, `◆`) must sit cleanly inside each hour row without touching neighbors (increase `layout.cell_width` or `layout.row_height` if needed).
 3. **Jikokuhyo & Dia Precision**: Confirm `着`/`発` split rows align with arrival/departure timestamps, `ﾚ` pass glyphs appear only on skipped intermediate stations, and *Dia* stringlines show clean overtake plateaus without overlapping rotated train tags.
-4. Re-run `render_timetable.py` after any adjustment and re-verify the PNG.
+4. **Photo-Input Checksum QA**: When digitizing a user photo/PDF, compare the rendered `.png` against the source photo to confirm first/last hour, departure counts per peak row, express marks, and legend fidelity.
+5. Re-run `render_timetable.py` after any adjustment and re-verify the PNG.
 
 ---
 
 ## Bundled References & Examples
 
+- **[Photo Digitization Guide](./references/photo-digitization.md)** — High-accuracy photo/scan/PDF transcription, `slice_photo.py` tiling, and side-by-side checksum QA.
 - **[Schema Reference](./references/schema.md)** & **[JSON Schema](./references/timetable.schema.json)** — Full JSON specification & IDE schema for all 9 layout engines.
 - **[Style Catalog & Operator Conventions](./references/style-catalog.md)** — Cell micro-typography rules and official palettes across all 39 presets.
 - **[Data Research Playbook](./references/data-research-playbook.md)** — How to extract exact schedules from JR East, private railway posters, ODPT, and GTFS feeds (6 modes supported in `gtfs_timetable.py`).
