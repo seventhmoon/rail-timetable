@@ -1,3 +1,6 @@
+> **Moved & Unified:** `rail-timetable` is now maintained alongside `rail-route-map` inside the unified **[`transit-design-kit`](https://github.com/seventhmoon/transit-design-kit)** repository.
+> Install via `npx skills add seventhmoon/transit-design-kit` (or `--skill rail-timetable`).
+
 <p align="center">
   <img src="assets/logo.svg" width="108" height="108" alt="Rail &amp; Transit Timetable Designer Logo">
 </p>
