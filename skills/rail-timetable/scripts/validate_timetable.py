@@ -248,6 +248,62 @@ def validate_timetable_dict(spec: Dict[str, Any]) -> Tuple[List[str], List[str]]
             if eff_layout == "train_diagram" and valid_time_count < 2:
                 warnings.append(f"{tctx}: fewer than 2 numeric HH:MM timestamps to plot on `train_diagram`.")
 
+    elif eff_layout == "abfahrtsplan":
+        deps = spec.get("departures")
+        if not isinstance(deps, list) or len(deps) == 0:
+            errors.append("Layout 'abfahrtsplan' requires a non-empty `departures` array.")
+        else:
+            for di, d in enumerate(deps):
+                if not isinstance(d, dict) or not d.get("time") or not d.get("destination"):
+                    errors.append(f"departures[{di}]: requires `time` and `destination`.")
+                else:
+                    _check_color(d.get("color"), f"departures[{di}].color", errors)
+
+    elif eff_layout == "headway_card":
+        bands = spec.get("headway_bands")
+        fl = spec.get("first_last")
+        if not bands and not fl:
+            errors.append("Layout 'headway_card' requires `headway_bands` and/or `first_last`.")
+
+    elif eff_layout == "netzgrafik":
+        hubs = spec.get("hubs")
+        routes = spec.get("routes")
+        if not isinstance(hubs, list) or len(hubs) < 2:
+            errors.append("Layout 'netzgrafik' requires `hubs` array with at least 2 hubs.")
+        if not isinstance(routes, list) or len(routes) == 0:
+            errors.append("Layout 'netzgrafik' requires a non-empty `routes` array.")
+        else:
+            hub_ids = {str(h.get("id")) for h in (hubs or []) if isinstance(h, dict) and h.get("id")}
+            for ri, rt in enumerate(routes):
+                _check_color(rt.get("color"), f"routes[{ri}].color", errors)
+                for end_k in ("from", "to"):
+                    if str(rt.get(end_k, "")) not in hub_ids:
+                        errors.append(f"routes[{ri}].{end_k} references unknown hub id '{rt.get(end_k)}'.")
+
+    elif eff_layout == "last_train_tree":
+        branches = spec.get("branches")
+        if not isinstance(branches, list) or len(branches) == 0:
+            errors.append("Layout 'last_train_tree' requires a non-empty `branches` array.")
+        else:
+            for bi, br in enumerate(branches):
+                _check_color(br.get("color"), f"branches[{bi}].color", errors)
+                if not (br.get("stops") or br.get("stations")):
+                    errors.append(f"branches[{bi}]: requires non-empty `stops` array.")
+
+    elif eff_layout == "clockface_spine":
+        if not spec.get("schedules") and not spec.get("blocks"):
+            errors.append("Layout 'clockface_spine' requires `schedules` (or `blocks`).")
+        if not spec.get("spine"):
+            errors.append("Layout 'clockface_spine' requires a `spine` journey-time object.")
+
+    elif eff_layout == "departure_board":
+        rows = spec.get("departures")
+        if not isinstance(rows, list) or len(rows) == 0:
+            errors.append("Layout 'departure_board' requires a non-empty `departures` array.")
+        else:
+            for ri, r in enumerate(rows):
+                _check_color(r.get("color"), f"departures[{ri}].color", errors)
+
     return (errors, warnings)
 
 

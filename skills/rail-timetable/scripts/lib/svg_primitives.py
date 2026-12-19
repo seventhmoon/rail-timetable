@@ -174,6 +174,128 @@ class SvgCanvas:
     def add_def(self, snippet: str) -> None:
         self.defs.append(snippet)
 
+    def rect(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        *,
+        rx: float = 0.0,
+        fill: str = "none",
+        stroke: str = "none",
+        stroke_width: float = 0.0,
+        layer: str = "cells",
+    ) -> None:
+        attrs = [
+            f'x="{fmt(x)}"',
+            f'y="{fmt(y)}"',
+            f'width="{fmt(w)}"',
+            f'height="{fmt(h)}"',
+            f'fill="{esc(sanitize_color(fill, "none"))}"',
+        ]
+        if rx > 0:
+            attrs.append(f'rx="{fmt(rx)}"')
+        if stroke and stroke != "none" and stroke_width > 0:
+            attrs.append(f'stroke="{esc(sanitize_color(stroke, "#111827"))}"')
+            attrs.append(f'stroke-width="{fmt(stroke_width)}"')
+        self.add(layer, f"<rect {' '.join(attrs)}/>")
+
+    def line(
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        *,
+        stroke: str = "#111827",
+        stroke_width: float = 1.0,
+        linecap: str = "",
+        dasharray: str = "",
+        layer: str = "cells",
+    ) -> None:
+        attrs = [
+            f'x1="{fmt(x1)}"',
+            f'y1="{fmt(y1)}"',
+            f'x2="{fmt(x2)}"',
+            f'y2="{fmt(y2)}"',
+            f'stroke="{esc(sanitize_color(stroke, "#111827"))}"',
+            f'stroke-width="{fmt(stroke_width)}"',
+        ]
+        if linecap in ("butt", "round", "square"):
+            attrs.append(f'stroke-linecap="{linecap}"')
+        if dasharray:
+            attrs.append(f'stroke-dasharray="{esc(dasharray)}"')
+        self.add(layer, f"<line {' '.join(attrs)}/>")
+
+    def circle(
+        self,
+        cx: float,
+        cy: float,
+        r: float,
+        *,
+        fill: str = "none",
+        stroke: str = "none",
+        stroke_width: float = 0.0,
+        layer: str = "cells",
+    ) -> None:
+        attrs = [
+            f'cx="{fmt(cx)}"',
+            f'cy="{fmt(cy)}"',
+            f'r="{fmt(r)}"',
+            f'fill="{esc(sanitize_color(fill, "none"))}"',
+        ]
+        if stroke and stroke != "none" and stroke_width > 0:
+            attrs.append(f'stroke="{esc(sanitize_color(stroke, "#111827"))}"')
+            attrs.append(f'stroke-width="{fmt(stroke_width)}"')
+        self.add(layer, f"<circle {' '.join(attrs)}/>")
+
+    def path(
+        self,
+        d: str,
+        *,
+        fill: str = "none",
+        stroke: str = "#111827",
+        stroke_width: float = 1.0,
+        linecap: str = "round",
+        layer: str = "cells",
+    ) -> None:
+        attrs = [
+            f'd="{esc(d)}"',
+            f'fill="{esc(sanitize_color(fill, "none"))}"',
+            f'stroke="{esc(sanitize_color(stroke, "#111827"))}"',
+            f'stroke-width="{fmt(stroke_width)}"',
+        ]
+        if linecap in ("butt", "round", "square"):
+            attrs.append(f'stroke-linecap="{linecap}"')
+        self.add(layer, f"<path {' '.join(attrs)}/>")
+
+    def text(
+        self,
+        x: float,
+        y: float,
+        content: Any,
+        *,
+        size: float = 12.0,
+        weight: str = "400",
+        fill: str = "#111827",
+        anchor: str = "start",
+        cls: str = "",
+        layer: str = "cells",
+    ) -> None:
+        attrs = [
+            f'x="{fmt(x)}"',
+            f'y="{fmt(y)}"',
+            f'font-size="{fmt(size)}"',
+            f'font-weight="{esc(weight)}"',
+            f'fill="{esc(sanitize_color(fill, "#111827"))}"',
+        ]
+        if anchor in ("middle", "end"):
+            attrs.append(f'text-anchor="{anchor}"')
+        if cls:
+            attrs.append(f'class="{esc(cls)}"')
+        self.add(layer, f"<text {' '.join(attrs)}>{esc(content)}</text>")
+
     def render(self) -> str:
         w = fmt(self.width)
         h = fmt(self.height)

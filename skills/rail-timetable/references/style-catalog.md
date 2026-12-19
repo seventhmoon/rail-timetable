@@ -70,3 +70,21 @@ Japanese railway timetables (`時刻表`) have evolved four distinct visual gram
 | | `yokohama_subway` | Yokohama Municipal Subway | `#005BAC` / `#0072BC` | `subway_ring` (`station_matrix`) |
 | | `jtb_jikokuhyo` | Paper *Jikokuhyo* Book (`列車時刻表`) | `#1E293B` / `#991B1B` | `line_jikokuhyo` (`#FFFDF7` paper) |
 | | `sujishi_dia` | Operational Stringline *Dia* (`運行図表`) | `#0F172A` / `#15803D` | `train_diagram` (`#86EFAC` grid) |
+
+
+---
+
+## 4. International & Concourse Specialist Presets (+10 Presets · 39 Total)
+
+| Preset | Default Layout | Header / Background | Accent | Visual Signature |
+| :--- | :--- | :--- | :--- | :--- |
+| `db_abfahrt` | `abfahrtsplan` | `#111827` / `#FEF08A` | `#EC0016` | Iconic Deutsche Bahn yellow departure poster (`Abfahrt`) |
+| `db_ankunft` | `abfahrtsplan` | `#1E293B` / `#FFFFFF` | `#005CA9` | Crisp white German/European arrival poster (`Ankunft`) |
+| `sbb_abfahrt` | `abfahrtsplan` | `#EB0000` / `#FEF08A` | `#EB0000` | Swiss SBB red-header yellow station departure poster |
+| `tfl_metro_headway` | `headway_card` | `#0019A8` / `#FFFFFF` | `#DC2626` | London Underground headway bar + First/Last train card |
+| `hk_mtr_headway` | `headway_card` | `#AC2E44` / `#FFFFFF` | `#007DC5` | Hong Kong MTR bilingual headway timeline + `始発・終電` table |
+| `sbb_netzgrafik` | `netzgrafik` | `#111827` / `#FFFFFF` | `#EB0000` | Swiss SBB *Symmetrischer Taktfahrplan* hub-and-spoke diagram |
+| `jr_last_train` | `last_train_tree` | `#1E293B` / `#0F172A` | `#F59E0B` | Dark-navy JR concourse `終電案内図` last-train reachability poster |
+| `tfl_pocket` | `clockface_spine` | `#1E293B` / `#FFFFFF` | `#0019A8` | UK/TfL pocket clockface schedule + vertical journey-time spine |
+| `jr_led_board` | `departure_board` | `#111827` / `#090D16` | `#008940` | Dark LED/LCD Japanese concourse `発車標` with glowing pills |
+| `solari_flap` | `departure_board` | `#09090B` / `#18181B` | `#F59E0B` | European Solari di Udine mechanical split-flap departure board |

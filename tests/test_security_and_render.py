@@ -145,10 +145,11 @@ class TimetableSecurityTests(unittest.TestCase):
 
 
 class AllPresetsAndExamplesRegressionTests(unittest.TestCase):
-    def test_all_examples_and_29_presets_compile_to_valid_xml(self) -> None:
+    def test_all_examples_and_39_presets_compile_to_valid_xml(self) -> None:
         ex_dir = REPO_ROOT / "skills" / "rail-timetable" / "examples"
         examples = sorted(ex_dir.glob("*.timetable.json"))
-        self.assertGreaterEqual(len(examples), 6)
+        self.assertGreaterEqual(len(examples), 12)
+        self.assertEqual(len(PRESETS), 39)
 
         for p in examples:
             spec = json.loads(p.read_text(encoding="utf-8"))
@@ -164,15 +165,21 @@ class AllPresetsAndExamplesRegressionTests(unittest.TestCase):
             "station_matrix": ex_dir / "minatomirai-bashamichi-weekday.timetable.json",
             "line_jikokuhyo": ex_dir / "tokaido-odoriko-jikokuhyo.timetable.json",
             "train_diagram": ex_dir / "odakyu-morning-overtake-dia.timetable.json",
+            "abfahrtsplan": ex_dir / "db-frankfurt-abfahrt.timetable.json",
+            "headway_card": ex_dir / "hk-mtr-island-headway.timetable.json",
+            "netzgrafik": ex_dir / "sbb-zurich-netzgrafik.timetable.json",
+            "last_train_tree": ex_dir / "jr-shinjuku-last-train.timetable.json",
+            "clockface_spine": ex_dir / "tfl-mill-hill-east-pocket.timetable.json",
+            "departure_board": ex_dir / "jr-tokyo-led-board.timetable.json",
         }
         for pname, cfg in sorted(PRESETS.items()):
             lt = cfg["default_layout"]
             spec = json.loads(layout_to_ex[lt].read_text(encoding="utf-8"))
             spec.setdefault("style", {})["preset"] = pname
-            spec.setdefault("layout", {})["type"] = lt
+            spec["layout"] = {"type": lt}
             errs, warns = validate_timetable_dict(spec)
-            self.assertEqual(errs, [])
-            self.assertEqual(warns, [])
+            self.assertEqual(errs, [], f"preset {pname} errors: {errs}")
+            self.assertEqual(warns, [], f"preset {pname} warnings: {warns}")
             svg, _ = compile_timetable(spec)
             ET.fromstring(svg)
 

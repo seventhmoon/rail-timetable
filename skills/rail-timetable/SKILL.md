@@ -3,13 +3,14 @@ name: rail-timetable
 description: >-
   Designs and renders publication-grade Japanese and international railway, metro, subway,
   and transit timetables in SVG, vector PDF, high-DPI PNG, interactive HTML, and editable
-  JSON. Supports Station Departure Wall Timetables (駅時刻表 — single panel and dual
-  Weekday/Holiday posters), Full-Line Train-by-Station Jikokuhyo Tables (列車時刻表 with ﾚ
-  pass marks), and Graphical Train Operation Stringline Diagrams / Dia (ダイヤグラム) across
-  29 authentic Japanese railway presets (all 6 JR companies, Shinkansen, Minatomirai, all 16
-  Major Japanese Private Railways, Tokyo/Toei/Osaka/Yokohama Subways, JTB Jikokuhyo, and
-  Sujishi Dia). Activate whenever the user asks to draw, design, generate, format, or export
-  a train, subway, metro, or bus timetable, departure board, Jikokuhyo, or train diagram.
+  JSON. Supports 9 timetable layout engines — Station Departure Wall Timetables (駅時刻表),
+  Full-Line Train-by-Station Jikokuhyo Tables (列車時刻表), Graphical Train Operation Dia
+  (ダイヤグラム), European DB/SBB Abfahrtsplan posters, Metro Headway & First/Last Train
+  Cards, Swiss SBB Netzgrafik clockface diagrams, Japanese Last-Train Reachability Trees
+  (終電案内図), UK/TfL Pocket Clockface Spines, and Digital LED/Solari Departure Boards
+  (発車標) — across 39 authentic Japanese & international presets. Activate whenever the
+  user asks to draw, design, generate, format, or export a train, subway, metro, or bus
+  timetable, departure board, Jikokuhyo, Netzgrafik, headway card, or train diagram.
 ---
 
 # Rail & Transit Timetable Designer (`rail-timetable`)
@@ -24,7 +25,7 @@ Never hand-write raw SVG coordinates or fragile HTML tables from scratch for mul
 
 ### Step 1: Select Timetable Format & Operator Preset
 
-Match the user's goal to one of the **3 layout engines** (4 visual modes) and **29 Japanese operator presets** (see [Style Catalog](./references/style-catalog.md) for authentic cell typography and official hex palettes):
+Match the user's goal to one of the **9 layout engines** and **39 Japanese & international operator presets** (see [Style Catalog](./references/style-catalog.md) for authentic cell typography and official hex palettes):
 
 | Timetable Goal | `layout.type` | Recommended `style.preset` | Signature Typography & Visual Grammar |
 | :--- | :--- | :--- | :--- |
@@ -32,6 +33,12 @@ Match the user's goal to one of the **3 layout engines** (4 visual modes) and **
 | **Dual Weekday + Holiday Station Wall Poster (`平日・土休日並記駅時刻表`)** | `station_matrix` *(with `panels: [weekday, holiday]`)* | `hankyu`, `hanshin`, `jr_west`, `kintetsu`, `nankai`, `keihan`, `keikyu`, `meitetsu`, `jr_kyushu`, `nishitetsu` | Side-by-side **Weekday (`平日`)** and **Saturday/Holiday (`土・休日`)** columns (optional `shared_center_hours: true` central `時` column), solid filled or outlined colored minute capsules (`kansai_filled`), and unified 3-section bottom legend. |
 | **Line Train-by-Station Table (`列車時刻表` / *Jikokuhyo*)** | `line_jikokuhyo` | `jtb_jikokuhyo`, `shinkansen`, `jr_east`, `jr_west` | Classic book-style **Trains (columns) × Stations (rows)** table with `営業キロ km`, bilingual station names, automatic `着` (arr) / `発` (dep) sub-rows, train numbers (`3023M`), named liner headers (*Odoriko 3*, *Saphir Odoriko 1*), vector **`ﾚ`** non-stop pass check-hooks, `||` alternate-route marks, and `・・` non-operating dots. |
 | **Graphical Train Operation Diagram (`ダイヤグラム` / *Dia*)** | `train_diagram` | `sujishi_dia` | Authentic Japanese *Sujishi* **Time (X) × Distance `km` (Y)** ruling grid (hour / 10-min / 2-min green lines), color/weight-coded diagonal stringlines (`スジ`), horizontal dwell steps showing express overtakes (`緩急接続・待避`), and collision-avoiding rotated train number/name tags. |
+| **European Station Departure / Arrival Poster (*Abfahrtsplan*)** | `abfahrtsplan` | `db_abfahrt`, `db_ankunft`, `sbb_abfahrt` | Iconic DB yellow `Abfahrt` / white `Ankunft` and SBB red-header chronological multi-column posters with train badges (`ICE 577`, `EC 113`), intermediate calling-point arrival times, platform numbers, and coach sectors (`A–G`). |
+| **High-Frequency Metro Headway & First/Last Train Card** | `headway_card` | `tfl_metro_headway`, `hk_mtr_headway` | Color-coded `05:00–01:00` headway interval timeline bars (`1.9–2.1m AM Peak`, `3.1–3.6m Daytime`) paired with a structured **First & Last Train (`始発・終電`)** summary table per direction. |
+| **Swiss Integrated Clockface Diagram (*Netzgrafik*)** | `netzgrafik` | `sbb_netzgrafik` | Hub-and-spoke *Symmetrischer Taktfahrplan* diagram with `:00 / :30` *Knotenbahnhof* hub boxes, frequency-weighted route lines (`1 / 2 / 4 tph`), inline service badges (`IC 1`, `IR 70`), and bold departure / muted arrival clockface minutes at every hub end. |
+| **Japanese Concourse Last-Train Reachability Tree (`終電案内図`)** | `last_train_tree` | `jr_last_train` | Dark-navy concourse poster radiating from the origin station into color-coded suburban corridors, showing exact latest departure time pills (`0:25`, `23:45`), arrival times, and distinct visual styling for direct vs. transfer-required (`乗換`) connections. |
+| **UK / TfL Pocket Clockface Summary & Journey-Time Spine** | `clockface_spine` | `tfl_pocket` | Two-column commuter pocket guide pairing compact **First / Every-Hour Clockface (`:01 :16 :31 :46`) / Last** schedules on the left with a vertical **Average Journey-Time Spine** (supporting split branches like Charing Cross & Bank) on the right. |
+| **Digital Station Platform Board (`発車標` / Solari Split-Flap)** | `departure_board` | `jr_led_board`, `solari_flap` | Live-style concourse LED/LCD `発車標` (glowing service pills, bilingual destinations, car formations, stopping-station marquee) or classic European **Solari di Udine** mechanical split-flap board with midpoint hinge lines. |
 
 If the user has not specified whether they want a **single-station departure board (`駅時刻表`)**, a **line train-by-station table (`列車時刻表`)**, or a **graphical *Dia* (`ダイヤグラム`)**, ask briefly before assembling large schedules.
 
@@ -93,7 +100,7 @@ Always inspect the rendered `.png` visually with `read_file` before presenting o
 
 ## Bundled References & Examples
 
-- **[Schema Reference](./references/schema.md)** — Full JSON specification for `station_matrix` (single & multi-panel), `line_jikokuhyo`, and `train_diagram`.
-- **[Style Catalog & Operator Conventions](./references/style-catalog.md)** — Cell micro-typography rules and official palettes across all 29 presets.
+- **[Schema Reference](./references/schema.md)** — Full JSON specification for all 9 layout engines (`station_matrix`, `line_jikokuhyo`, `train_diagram`, `abfahrtsplan`, `headway_card`, `netzgrafik`, `last_train_tree`, `clockface_spine`, `departure_board`).
+- **[Style Catalog & Operator Conventions](./references/style-catalog.md)** — Cell micro-typography rules and official palettes across all 39 presets.
 - **[Data Research Playbook](./references/data-research-playbook.md)** — How to extract exact schedules from JR East, private railway posters, ODPT, and GTFS feeds.
-- **[Runnable Examples](./examples/)** — Six complete `.timetable.json` showcase specifications.
+- **[Runnable Examples](./examples/)** — Twelve complete `.timetable.json` showcase specifications.

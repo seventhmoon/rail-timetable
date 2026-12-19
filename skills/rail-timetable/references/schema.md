@@ -165,3 +165,43 @@ Uses the exact same `stations` (with `km`) and `trains` structure as `line_jikok
 ```
 - Specifying `{"arr": "7:45", "dep": "7:49"}` at a passing-loop station plots the exact horizontal dwell plateau so faster trains visually overtake slower trains cleanly.
 - Supports both downbound and upbound trains on the same diagram (single-track crossings `列車交換` or double-track operations).
+
+
+---
+
+## 4. International & Concourse Specialist Layout Schemas (v0.3.0)
+
+### 4.1 `abfahrtsplan` (European DB/SBB/ÖBB Yellow Departure / White Arrival Poster)
+- `layout.type`: `"abfahrtsplan"`, optional `columns` (1–3, default 2 when ≥10 rows), `column_width`, `row_height`.
+- `departures`: array of `{ time, type, train, destination, via: [...], platform, sector, notes, color? }`.
+- Presets: `db_abfahrt`, `db_ankunft`, `sbb_abfahrt`. See `examples/db-frankfurt-abfahrt.timetable.json`.
+
+### 4.2 `headway_card` (Metro Headway Timeline + First/Last Train Summary)
+- `layout.type`: `"headway_card"`, optional `canvas_width`.
+- `headway_bands`: array of `{ day_type, subtitle?, intervals: [{ start, end, label, period?, color }] }`.
+- `first_last`: array of `{ direction, day_type?, first, last, notes?, color? }`.
+- Presets: `tfl_metro_headway`, `hk_mtr_headway`. See `examples/hk-mtr-island-headway.timetable.json`.
+
+### 4.3 `netzgrafik` (Swiss SBB Integrated Clockface Hub-and-Spoke Diagram)
+- `layout.type`: `"netzgrafik"`, optional `grid_size` (default `110`).
+- `hubs`: array of `{ id, name, x, y, symmetry?, major? }`.
+- `routes`: array of `{ from, to, code, type?, color, tph?, dep_from?, arr_from?, dep_to?, arr_to?, duration? }`.
+- Presets: `sbb_netzgrafik`. See `examples/sbb-zurich-netzgrafik.timetable.json`.
+
+### 4.4 `last_train_tree` (Japanese Concourse Last-Train Reachability Tree / `終電案内図`)
+- `layout.type`: `"last_train_tree"`, optional `columns` (1–4, default 3).
+- `station`: `{ name, name_en?, code? }`.
+- `branches`: array of `{ line_code?, line_name, line_name_en?, color, stops: [{ name, name_en?, last_dep, arr?, train_type?, transfer? }] }`.
+- Presets: `jr_last_train`. See `examples/jr-shinjuku-last-train.timetable.json`.
+
+### 4.5 `clockface_spine` (UK/TfL Pocket Clockface Summary + Vertical Journey-Time Spine)
+- `layout.type`: `"clockface_spine"`.
+- `schedules`: array of `{ title, subtitle?, color?, early_rows?: [{ label, times }], clockface?: [{ span, summary?, minutes }], late_rows?: [{ label, times }] }`.
+- `spine`: `{ title?, unit?, color?, trunk: [{ name, minutes, note? }], branches?: [{ name, color, stops: [{ name, minutes }] }] }`.
+- Presets: `tfl_pocket`. See `examples/tfl-mill-hill-east-pocket.timetable.json`.
+
+### 4.6 `departure_board` (Digital Station LED/LCD `発車標` & European Solari Split-Flap)
+- `layout.type`: `"departure_board"`, `layout.board_style`: `"jr_led"` or `"solari"`.
+- `departures`: array of `{ order?, train_type, train_type_en?, train_no?, color?, time, destination, destination_en?, platform?, formation?, via?, status? }`.
+- Optional `stops_marquee` string for JR LED bottom stopping-station banner.
+- Presets: `jr_led_board`, `solari_flap`. See `examples/jr-tokyo-led-board.timetable.json`.

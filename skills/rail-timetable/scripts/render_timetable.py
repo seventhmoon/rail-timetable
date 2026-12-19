@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
 """Deterministic zero-dependency railway timetable SVG + Interactive HTML + PDF/PNG compiler.
 
-Supports 3 core timetable paradigms (including multi-panel Weekday/Holiday wall posters)
-and 29 authentic Japanese railway company & operational presets:
-  Layouts:
+Supports 9 timetable paradigms and 39 authentic Japanese & international railway presets:
+  Layouts (9):
     - station_matrix   (駅時刻表 — single panel OR dual Weekday/Holiday wall posters)
     - line_jikokuhyo   (列車時刻表 — JTB/JR/Shinkansen Train × Station matrix with ﾚ pass marks)
     - train_diagram    (ダイヤグラム — Time × Distance graphical train operation stringline Dia)
+    - abfahrtsplan     (DB/SBB/ÖBB Yellow Departure / White Arrival chronological poster)
+    - headway_card     (TfL/HK MTR high-frequency headway timeline + First/Last train card)
+    - netzgrafik       (Swiss SBB integrated clockface hub-and-spoke Taktfahrplan diagram)
+    - last_train_tree  (Japanese concourse Last-Train Reachability tree / 終電案内図)
+    - clockface_spine  (UK/TfL Pocket clockface schedule + vertical average journey-time spine)
+    - departure_board  (Digital station LED/LCD 発車標 & European Solari split-flap board)
 
-  Presets (29):
-    JR Group:
+  Presets (39):
+    JR Group (7):
       jr_east, jr_west, jr_central, jr_kyushu, jr_hokkaido, jr_shikoku, shinkansen
-    Major Japanese Private Railways + Minatomirai:
+    Major Japanese Private Railways + Minatomirai (16):
       minatomirai, tokyu, odakyu, keio, seibu, tobu, keisei, keikyu, sotetsu,
       meitetsu, kintetsu, nankai, keihan, hankyu, hanshin, nishitetsu
-    Subways & Operational Formats:
+    Subways & Operational Formats (6):
       tokyo_metro, toei_subway, osaka_metro, yokohama_subway, jtb_jikokuhyo, sujishi_dia
+    International & Concourse Specialist Formats (10):
+      db_abfahrt, db_ankunft, sbb_abfahrt, tfl_metro_headway, hk_mtr_headway,
+      sbb_netzgrafik, jr_last_train, tfl_pocket, jr_led_board, solari_flap
 """
 
 from __future__ import annotations
@@ -33,8 +41,14 @@ if str(SCRIPT_DIR) not in sys.path:
 from export_timetable import export_pdf, export_png  # noqa: E402
 from lib.html_viewer import build_interactive_html  # noqa: E402
 from lib.presets import LAYOUT_TYPES, PRESETS, resolve_style  # noqa: E402
+from lib.render_abfahrtsplan import render_abfahrtsplan  # noqa: E402
+from lib.render_clockface_spine import render_clockface_spine  # noqa: E402
+from lib.render_departure_board import render_departure_board  # noqa: E402
 from lib.render_dia import render_train_diagram  # noqa: E402
+from lib.render_headway_card import render_headway_card  # noqa: E402
 from lib.render_jikokuhyo import render_line_jikokuhyo  # noqa: E402
+from lib.render_last_train_tree import render_last_train_tree  # noqa: E402
+from lib.render_netzgrafik import render_netzgrafik  # noqa: E402
 from lib.render_station_matrix import render_station_matrix  # noqa: E402
 from validate_timetable import validate_timetable_dict  # noqa: E402
 
@@ -50,6 +64,18 @@ def compile_timetable(spec: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         canvas = render_line_jikokuhyo(spec, style)
     elif layout_type == "train_diagram":
         canvas = render_train_diagram(spec, style)
+    elif layout_type == "abfahrtsplan":
+        canvas = render_abfahrtsplan(spec, style)
+    elif layout_type == "headway_card":
+        canvas = render_headway_card(spec, style)
+    elif layout_type == "netzgrafik":
+        canvas = render_netzgrafik(spec, style)
+    elif layout_type == "last_train_tree":
+        canvas = render_last_train_tree(spec, style)
+    elif layout_type == "clockface_spine":
+        canvas = render_clockface_spine(spec, style)
+    elif layout_type == "departure_board":
+        canvas = render_departure_board(spec, style)
     else:
         raise ValueError(f"Unsupported layout.type: {layout_type}")
 

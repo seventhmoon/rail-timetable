@@ -1,8 +1,8 @@
 {
   "name": "rail-timetable",
   "displayName": "Rail & Transit Timetable Designer",
-  "version": "0.2.0",
-  "description": "Designs and renders publication-grade railway, subway, and transit timetables in SVG, PDF, PNG, and interactive HTML — supporting Station Departure Wall Boards (駅時刻表, single & dual Weekday/Holiday posters), Line Jikokuhyo Tables (列車時刻表), and Train Operation Diagrams / Dia (ダイヤグラム) across 29 Japanese company presets.",
+  "version": "0.3.0",
+  "description": "Designs and renders publication-grade Japanese and international railway, subway, and transit timetables in SVG, PDF, PNG, and interactive HTML — supporting 9 layout engines (Station Departure Boards, Line Jikokuhyo, Train Operation Dia, DB/SBB Abfahrtsplan, Metro Headway Cards, Swiss SBB Netzgrafik, Japanese Last-Train Reachability Trees, UK/TfL Pocket Clockface Spines, and JR LED / Solari Departure Boards) across 39 authentic presets.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Fung Lam",
