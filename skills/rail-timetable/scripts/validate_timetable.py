@@ -14,7 +14,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from lib.presets import LAYOUT_TYPES, PRESETS, resolve_style  # noqa: E402
-from lib.svg_primitives import _UNSAFE_CSS_CHARS_RE, parse_time_to_minutes  # noqa: E402
+from lib.svg_primitives import _UNSAFE_CSS_CHARS_RE, contrast_ratio, parse_time_to_minutes  # noqa: E402
 
 HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -307,10 +307,32 @@ def validate_timetable_dict(spec: Dict[str, Any]) -> Tuple[List[str], List[str]]
     return (errors, warnings)
 
 
+def audit_contrast_warnings(spec: Dict[str, Any]) -> List[str]:
+    """Check resolved foreground/background pairs against WCAG AA (>= 4.5:1 normal, >= 3.0:1 secondary)."""
+    a11y_warnings: List[str] = []
+    style = resolve_style(spec)
+    pairs = [
+        ("header_text", "header_bg", 4.5),
+        ("text_primary", "background", 4.5),
+        ("text_secondary", "background", 3.0),
+    ]
+    for fg_k, bg_k, threshold in pairs:
+        fg = style.get(fg_k)
+        bg = style.get(bg_k)
+        if isinstance(fg, str) and isinstance(bg, str) and fg.startswith("#") and bg.startswith("#"):
+            ratio = contrast_ratio(fg, bg)
+            if ratio < threshold:
+                a11y_warnings.append(
+                    f"a11y: low contrast {ratio:.2f}:1 (< {threshold}:1) between style.{fg_k} ({fg}) and style.{bg_k} ({bg})."
+                )
+    return a11y_warnings
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate a .timetable.json specification.")
     parser.add_argument("spec", type=Path, help="Path to .timetable.json file")
     parser.add_argument("--strict", action="store_true", help="Treat warnings as errors")
+    parser.add_argument("--a11y", action="store_true", help="Run WCAG AA color contrast audit on resolved style")
     args = parser.parse_args()
 
     if not args.spec.exists():
@@ -324,6 +346,8 @@ def main() -> int:
         return 1
 
     errors, warnings = validate_timetable_dict(data)
+    if args.a11y:
+        warnings.extend(audit_contrast_warnings(data))
     for w in warnings:
         print(f"WARN:  {w}")
     for e in errors:

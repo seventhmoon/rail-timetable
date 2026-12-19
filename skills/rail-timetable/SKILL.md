@@ -65,7 +65,7 @@ Verify live timetable data in this priority order (recipes in [Data Research Pla
 3. Validate chronologically and structurally before rendering:
 
 ```bash
-python3 <path/to/skill>/scripts/validate_timetable.py --strict <name>.timetable.json
+python3 <path/to/skill>/scripts/validate_timetable.py --strict --a11y <name>.timetable.json
 ```
 
 Fix any out-of-order minutes within an hour row, invalid hex colors, or unknown station IDs.
@@ -100,7 +100,7 @@ Always inspect the rendered `.png` visually with `read_file` before presenting o
 
 ## Bundled References & Examples
 
-- **[Schema Reference](./references/schema.md)** — Full JSON specification for all 9 layout engines (`station_matrix`, `line_jikokuhyo`, `train_diagram`, `abfahrtsplan`, `headway_card`, `netzgrafik`, `last_train_tree`, `clockface_spine`, `departure_board`).
+- **[Schema Reference](./references/schema.md)** & **[JSON Schema](./references/timetable.schema.json)** — Full JSON specification & IDE schema for all 9 layout engines.
 - **[Style Catalog & Operator Conventions](./references/style-catalog.md)** — Cell micro-typography rules and official palettes across all 39 presets.
-- **[Data Research Playbook](./references/data-research-playbook.md)** — How to extract exact schedules from JR East, private railway posters, ODPT, and GTFS feeds.
-- **[Runnable Examples](./examples/)** — Twelve complete `.timetable.json` showcase specifications.
+- **[Data Research Playbook](./references/data-research-playbook.md)** — How to extract exact schedules from JR East, private railway posters, ODPT, and GTFS feeds (6 modes supported in `gtfs_timetable.py`).
+- **[Runnable Examples](./examples/)** — Thirteen complete `.timetable.json` showcase specifications.

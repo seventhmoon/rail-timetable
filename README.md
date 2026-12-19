@@ -30,8 +30,8 @@ Japanese railway timetables pack an extraordinary density of operational clarity
 Every timetable compiles into four synchronized formats:
 1. **Clean Layered Vector SVG (`.svg`)** — Semantic `<g>` layers (`layer-backdrop`, `layer-grid`, `layer-header`, `layer-lines`, `layer-cells`, `layer-labels`, `layer-annotations`, `layer-legend`) ready for Figma, Illustrator, Inkscape, or print signage.
 2. **Vector PDF &amp; 2x Retina PNG (`.pdf`, `.png`)** — Auto-exported via local headless Chrome/Chromium/Edge/Brave, `resvg`, `rsvg-convert`, Inkscape, or macOS QuickLook.
-3. **Standalone Interactive HTML Viewer (`.html`)** — Zero-CDN single-file offline web app with **clickable train-type highlight pills**, zoom controls, and a live hover inspector decoding every departure's full train type, destination, or full-line stopping schedule.
-4. **Declarative Timetable Source (`.timetable.json`)** — Chronologically validated JSON specification that can be re-themed across any of the 29 presets in one flag.
+3. **Standalone Interactive HTML Viewer (`.html`)** — Zero-CDN single-file offline web app with **clickable train-type highlight pills**, **live "Next Train" clock simulator (`Now` / time picker)**, **one-click Print / Poster mode**, zoom controls, and a live hover inspector.
+4. **Declarative Timetable Source (`.timetable.json`)** — Chronologically &amp; WCAG-contrast validated (`--strict --a11y`) JSON specification with formal IDE JSON Schema (`timetable.schema.json`) that can be re-themed across any of the 39 presets in one flag.
 
 ---
 
@@ -120,9 +120,15 @@ Every timetable compiles into four synchronized formats:
 </p>
 
 ### 12. Digital Station Platform Departure Board (`jr_led_board` preset · `departure_board`)
-*JR East Tokyo Station (`東京駅`) Tokaido Line concourse LED `発車標` (also supports `solari_flap` European mechanical split-flap styling):*
+*JR East Tokyo Station (`東京駅`) Tokaido Line concourse LED `発車標`:*
 <p align="center">
   <img src="assets/previews/jr-tokyo-led-board.svg" width="900" alt="JR East Tokyo Station Tokaido Line LED Departure Board Preview">
+</p>
+
+### 13. European Mechanical Split-Flap Board (`solari_flap` preset · `departure_board`)
+*Milano Centrale classic Solari di Udine split-flap `PARTENZE / DEPARTURES` board with midpoint mechanical flap hinges:*
+<p align="center">
+  <img src="assets/previews/fs-milano-solari-board.svg" width="900" alt="Milano Centrale Solari Split-Flap Departure Board Preview">
 </p>
 
 ---
@@ -155,12 +161,12 @@ ln -s "$(pwd)/rail-timetable" ~/.gemini/config/plugins/rail-timetable
 All scripts live under `skills/rail-timetable/scripts/` and require **only Python 3.9+ standard library**:
 
 ```bash
-# 0. (Optional) Extract a station board, line Jikokuhyo, or Dia from a GTFS .zip feed
+# 0. (Optional) Extract station_matrix, line_jikokuhyo, train_diagram, headway_card, abfahrtsplan, or departure_board from a GTFS .zip feed
 python3 skills/rail-timetable/scripts/gtfs_timetable.py /path/to/gtfs.zip \
-  --route "Tokaido" --stop "Shinagawa" --mode station_matrix -o shinagawa.timetable.json
+  --route "Tokaido" --stop "Shinagawa" --mode headway_card -o shinagawa-headway.timetable.json
 
-# 1. Validate a .timetable.json specification (chronological order, hex colors, schema)
-python3 skills/rail-timetable/scripts/validate_timetable.py --strict \
+# 1. Validate a .timetable.json specification (chronological order, hex colors, schema + WCAG AA contrast)
+python3 skills/rail-timetable/scripts/validate_timetable.py --strict --a11y \
   skills/rail-timetable/examples/minatomirai-bashamichi-weekday.timetable.json
 
 # 2. Render SVG + Interactive HTML + 2x Retina PNG + Vector PDF in one command
@@ -183,21 +189,22 @@ rail-timetable/
 ├── plugin.json                                     # Antigravity plugin manifest
 ├── assets/
 │   ├── logo.svg                                    # Square vector plugin icon
-│   └── previews/                                   # 12 rendered SVG showcase timetables
+│   └── previews/                                   # 13 rendered SVG showcase timetables
 └── skills/
     └── rail-timetable/
         ├── SKILL.md                                # Core 5-step agent workflow & QA checklist
         ├── scripts/
         │   ├── render_timetable.py                 # Main SVG + HTML + PDF/PNG compiler CLI
-        │   ├── validate_timetable.py               # Schema & chronological validator CLI
+        │   ├── validate_timetable.py               # Schema, chronological & --a11y contrast validator
         │   ├── export_timetable.py                 # Zero-pip PDF & high-DPI PNG exporter
-        │   ├── gtfs_timetable.py                   # Zero-pip GTFS .zip timetable extractor
+        │   ├── gtfs_timetable.py                   # Zero-pip 6-mode GTFS .zip timetable extractor
         │   └── lib/                                # 39 presets, cell primitives, & 9 layout engines
         ├── references/
         │   ├── schema.md                           # Full .timetable.json specification
+        │   ├── timetable.schema.json               # Formal JSON Schema (Draft 2020-12) for IDEs
         │   ├── style-catalog.md                    # Operator cell grammars & 39 preset palettes
         │   └── data-research-playbook.md           # Live timetable & GTFS extraction guide
-        └── examples/                               # 12 runnable showcase specifications
+        └── examples/                               # 13 runnable showcase specifications
 ```
 
 ---

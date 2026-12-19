@@ -76,6 +76,49 @@ def _stream_gtfs_table(
 IterableRows = Iterator[Dict[str, str]]
 
 
+def _parse_gtfs_hhmm(raw: str) -> Optional[int]:
+    """Parse GTFS HH:MM[:SS] into operational minutes (00:00..03:59 -> 24:00..27:59)."""
+    parts = (raw or "").split(":")
+    if len(parts) < 2 or not parts[0].strip().isdigit() or not parts[1].strip().isdigit():
+        return None
+    hr, mn = int(parts[0]), int(parts[1])
+    if not (0 <= hr <= 29 and 0 <= mn <= 59):
+        return None
+    if hr < 4:
+        hr += 24
+    return hr * 60 + mn
+
+
+def _fmt_hhmm(mins: int) -> str:
+    hr = (mins // 60) % 24
+    mn = mins % 60
+    return f"{hr:02d}:{mn:02d}"
+
+
+def _resolve_target_stop(
+    stop_query: Optional[str],
+    st_by_trip: Dict[str, List[Dict[str, str]]],
+    stop_by_id: Dict[str, Dict[str, str]],
+    referenced_stops: set[str],
+    route_name: str,
+) -> tuple[str, str]:
+    if not stop_query:
+        longest = max(st_by_trip.values(), key=len)
+        target_stop_id = longest[0]["stop_id"]
+    else:
+        sq = stop_query.lower()
+        cand = [
+            sid
+            for sid, s in stop_by_id.items()
+            if sid in referenced_stops and sq in f"{s.get('stop_name', '')} {sid}".lower()
+        ]
+        if not cand:
+            raise ValueError(f"No GTFS stop on '{route_name}' matched '{stop_query}'.")
+        target_stop_id = cand[0]
+    target_name = stop_by_id.get(target_stop_id, {}).get("stop_name", target_stop_id)
+    return target_stop_id, target_name
+
+
 def extract_gtfs_timetable(
     gtfs_path: Path,
     route_query: str,
@@ -85,6 +128,7 @@ def extract_gtfs_timetable(
     preset: str = "jr_east",
     max_trains: int = 24,
     max_member_bytes: int = DEFAULT_MAX_MEMBER_BYTES,
+    window_start: Optional[str] = None,
 ) -> Dict[str, Any]:
     rq = route_query.lower()
     matched_routes: List[Dict[str, str]] = []
@@ -139,20 +183,9 @@ def extract_gtfs_timetable(
                 stop_by_id[sid] = s
 
     if mode == "station_matrix":
-        if not stop_query:
-            longest = max(st_by_trip.values(), key=len)
-            target_stop_id = longest[0]["stop_id"]
-        else:
-            sq = stop_query.lower()
-            cand = [
-                sid
-                for sid, s in stop_by_id.items()
-                if sid in referenced_stops and sq in f"{s.get('stop_name', '')} {sid}".lower()
-            ]
-            if not cand:
-                raise ValueError(f"No GTFS stop on '{route_name}' matched '{stop_query}'.")
-            target_stop_id = cand[0]
-        target_name = stop_by_id.get(target_stop_id, {}).get("stop_name", target_stop_id)
+        target_stop_id, target_name = _resolve_target_stop(
+            stop_query, st_by_trip, stop_by_id, referenced_stops, route_name
+        )
 
         by_hour: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
         dest_codes: Dict[str, str] = {}
@@ -190,6 +223,168 @@ def extract_gtfs_timetable(
             "train_types": {"local": {"name": "Local", "color": "#111827"}},
             "destinations": dest_codes,
             "hours": hours_out,
+        }
+
+    if mode == "headway_card":
+        target_stop_id, target_name = _resolve_target_stop(
+            stop_query, st_by_trip, stop_by_id, referenced_stops, route_name
+        )
+        all_deps: List[int] = []
+        dest_times: Dict[str, List[int]] = defaultdict(list)
+        for tid, seq in st_by_trip.items():
+            if len(seq) < 2:
+                continue
+            last_stop = stop_by_id.get(seq[-1]["stop_id"], {}).get("stop_name", seq[-1]["stop_id"])
+            for item in seq[:-1]:
+                if item.get("stop_id") == target_stop_id:
+                    m = _parse_gtfs_hhmm(item.get("departure_time") or item.get("arrival_time") or "")
+                    if m is not None:
+                        all_deps.append(m)
+                        dest_times[last_stop].append(m)
+        all_deps.sort()
+        windows = [
+            (5 * 60, 7 * 60, "Early", "#0284C7"),
+            (7 * 60, 9 * 60 + 30, "AM Peak", "#DC2626"),
+            (9 * 60 + 30, 17 * 60, "Daytime", "#007DC5"),
+            (17 * 60, 20 * 60, "PM Peak", "#DC2626"),
+            (20 * 60, 25 * 60, "Evening", "#475569"),
+        ]
+        intervals = []
+        for w_start, w_end, period_lbl, col in windows:
+            pts = [m for m in all_deps if w_start <= m < w_end]
+            if len(pts) >= 2:
+                gaps = sorted(pts[i + 1] - pts[i] for i in range(len(pts) - 1) if pts[i + 1] > pts[i])
+                med = gaps[len(gaps) // 2] if gaps else 0
+                if med > 0:
+                    intervals.append(
+                        {
+                            "start": _fmt_hhmm(max(w_start, pts[0])),
+                            "end": _fmt_hhmm(min(w_end, pts[-1] + med)),
+                            "label": f"{med}m",
+                            "period": period_lbl,
+                            "color": col,
+                        }
+                    )
+        if not intervals and all_deps:
+            intervals.append(
+                {
+                    "start": _fmt_hhmm(all_deps[0]),
+                    "end": _fmt_hhmm(min(25 * 60, all_deps[-1] + 15)),
+                    "label": "Regular",
+                    "period": "Service",
+                    "color": accent,
+                }
+            )
+        first_last = []
+        for dname, times in sorted(dest_times.items(), key=lambda kv: -len(kv[1])):
+            times.sort()
+            first_last.append(
+                {
+                    "direction": f"{route_name} → {dname}",
+                    "day_type": "Scheduled",
+                    "first": _fmt_hhmm(times[0]),
+                    "last": _fmt_hhmm(times[-1]),
+                    "notes": f"{len(times)} departures",
+                    "color": accent,
+                }
+            )
+        return {
+            "meta": {
+                "title": f"{target_name} — {route_name}",
+                "station": target_name,
+                "line": route_name,
+                "effective_date": "Extracted from GTFS",
+            },
+            "style": {"preset": preset if preset != "jr_east" else "tfl_metro_headway", "accent_color": accent},
+            "layout": {"type": "headway_card"},
+            "headway_bands": [{"day_type": "Scheduled Service", "subtitle": route_name, "intervals": intervals}],
+            "first_last": first_last,
+        }
+
+    if mode in ("abfahrtsplan", "departure_board"):
+        target_stop_id, target_name = _resolve_target_stop(
+            stop_query, st_by_trip, stop_by_id, referenced_stops, route_name
+        )
+        win_min = _parse_gtfs_hhmm(window_start) if window_start else None
+        raw_deps: List[tuple[int, Dict[str, Any]]] = []
+        plat_code = stop_by_id.get(target_stop_id, {}).get("platform_code", "")
+        for tid, seq in st_by_trip.items():
+            if len(seq) < 2:
+                continue
+            t_obj = trip_by_id[tid]
+            last_stop = stop_by_id.get(seq[-1]["stop_id"], {}).get("stop_name", seq[-1]["stop_id"])
+            for idx_s, item in enumerate(seq[:-1]):
+                if item.get("stop_id") == target_stop_id:
+                    m = _parse_gtfs_hhmm(item.get("departure_time") or item.get("arrival_time") or "")
+                    if m is None or (win_min is not None and m < win_min):
+                        continue
+                    via_stops = []
+                    for nxt in seq[idx_s + 1 : idx_s + 5]:
+                        n_name = stop_by_id.get(nxt["stop_id"], {}).get("stop_name", nxt["stop_id"])
+                        nm = _parse_gtfs_hhmm(nxt.get("arrival_time") or nxt.get("departure_time") or "")
+                        via_stops.append(f"{n_name} {_fmt_hhmm(nm)}" if nm is not None else n_name)
+                    raw_deps.append(
+                        (
+                            m,
+                            {
+                                "time": _fmt_hhmm(m),
+                                "type": "local",
+                                "train": t_obj.get("trip_short_name") or route_name[:8],
+                                "train_type": route_name[:12],
+                                "destination": t_obj.get("trip_headsign") or last_stop,
+                                "via": via_stops,
+                                "platform": plat_code or "1",
+                                "color": accent,
+                            },
+                        )
+                    )
+        raw_deps.sort(key=lambda x: x[0])
+        cap = min(max(1, max_trains), 6 if mode == "departure_board" else max_trains)
+        selected = [d for _, d in raw_deps[:cap]]
+        if mode == "abfahrtsplan":
+            return {
+                "meta": {
+                    "title": f"{target_name} — Abfahrt",
+                    "station": target_name,
+                    "poster_kind": "Abfahrt / Departures",
+                    "subtitle": route_name,
+                    "effective_date": "Extracted from GTFS",
+                },
+                "style": {"preset": preset if preset != "jr_east" else "db_abfahrt"},
+                "layout": {"type": "abfahrtsplan"},
+                "train_types": {"local": {"name": route_name, "short": route_name[:4].upper(), "color": accent}},
+                "departures": selected,
+            }
+        # departure_board
+        clock_str = window_start or (selected[0]["time"] if selected else "08:00")
+        marquee = (
+            f"▶ Next {selected[0]['time']} to {selected[0]['destination']} · Calling at: "
+            + " · ".join(selected[0].get("via") or [])
+            if selected
+            else ""
+        )
+        return {
+            "meta": {
+                "title": f"{target_name} — {route_name}",
+                "subtitle": "Live GTFS Departure Snapshot",
+                "clock": clock_str,
+            },
+            "station": {"name": target_name, "line_color": accent},
+            "style": {"preset": preset if preset != "jr_east" else "jr_led_board"},
+            "layout": {"type": "departure_board"},
+            "departures": [
+                {
+                    "train_type": d["train_type"],
+                    "color": d["color"],
+                    "time": d["time"],
+                    "destination": d["destination"],
+                    "platform": d["platform"],
+                    "formation": " · ".join((d.get("via") or [])[:2]),
+                    "status": "On Time",
+                }
+                for d in selected
+            ],
+            "stops_marquee": marquee,
         }
 
     # line_jikokuhyo or train_diagram
@@ -255,7 +450,12 @@ def main() -> int:
     parser.add_argument("--route", required=True, help="Route short/long name or route_id substring")
     parser.add_argument("--stop", help="Stop name/id substring (for station_matrix mode)")
     parser.add_argument("--direction", help="Optional GTFS direction_id ('0' or '1')")
-    parser.add_argument("--mode", choices=["station_matrix", "line_jikokuhyo", "train_diagram"], default="station_matrix")
+    parser.add_argument(
+        "--mode",
+        choices=["station_matrix", "line_jikokuhyo", "train_diagram", "headway_card", "abfahrtsplan", "departure_board"],
+        default="station_matrix",
+    )
+    parser.add_argument("--window-start", help="Optional HH:MM start filter for abfahrtsplan / departure_board modes")
     parser.add_argument("--preset", default="jr_east")
     parser.add_argument("--max-mb", type=int, default=256, help="Max uncompressed size per GTFS CSV in MB (default: 256)")
     parser.add_argument("-o", "--output", type=Path, help="Output .timetable.json path (stdout if omitted)")
@@ -274,6 +474,7 @@ def main() -> int:
             mode=args.mode,
             preset=args.preset,
             max_member_bytes=max(1, args.max_mb) * 1024 * 1024,
+            window_start=args.window_start,
         )
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

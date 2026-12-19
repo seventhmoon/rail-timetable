@@ -165,6 +165,19 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
   #inspector .ins-title {{ font-size: 15px; font-weight: 800; margin-bottom: 4px; }}
   #inspector .ins-meta {{ color: #cbd5e1; line-height: 1.45; font-size: 12px; }}
   .dimmed {{ opacity: 0.14 !important; }}
+  .upcoming {{ filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.85)); }}
+  .clock-in {{
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 7px; font-size: 11.5px; font-weight: 700; outline: none;
+  }}
+  @media print {{
+    body {{ height: auto; overflow: visible; background: #ffffff; }}
+    header, #inspector {{ display: none !important; }}
+    #viewport {{ padding: 0; overflow: visible; display: block; }}
+    #stage {{ box-shadow: none; border-radius: 0; transform: none !important; }}
+    #stage svg {{ width: 100%; height: auto; max-height: 100vh; }}
+    .dimmed {{ opacity: 1 !important; }}
+  }}
 </style>
 </head>
 <body>
@@ -176,10 +189,13 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
   <input id="searchBox" class="search-in" type="text" placeholder="Filter dest / train / hour..." autocomplete="off">
   <div class="controls">
     {pills_html}
+    <input id="clockTime" class="clock-in" type="time" title="Simulate clock time to highlight next departures">
+    <button class="btn" id="clockNow" title="Highlight departures from current local time">Now</button>
     <button class="btn" id="resetFilter">All</button>
     <button class="btn" id="zoomOut">−</button>
     <button class="btn" id="zoomReset">100%</button>
     <button class="btn" id="zoomIn">+</button>
+    <button class="btn" id="printPoster" title="Print or Save as PDF">Print</button>
     <button class="btn" id="dlSvg">SVG ↓</button>
   </div>
 </header>
@@ -195,12 +211,23 @@ const DATA = {payload_json};
 let scale = 1.0;
 let activeType = null;
 let searchQuery = '';
+let simMinutes = null;
 const stage = document.getElementById('stage');
 const svgEl = stage.querySelector('svg');
 const ins = document.getElementById('inspector');
 const insTitle = document.getElementById('insTitle');
 const insMeta = document.getElementById('insMeta');
 const searchBox = document.getElementById('searchBox');
+const clockTime = document.getElementById('clockTime');
+
+function parseOpMinutes(hrStr, mnStr) {{
+  const h = parseInt(hrStr, 10);
+  const m = parseInt(mnStr, 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return (h < 4 ? h + 24 : h) * 60 + m;
+}}
+
+document.getElementById('printPoster').onclick = () => window.print();
 
 function setZoom(z) {{
   scale = Math.max(0.4, Math.min(3.0, z));
@@ -224,7 +251,9 @@ document.getElementById('dlSvg').onclick = () => {{
 }};
 
 function refreshVisibility() {{
+  const upcomingList = [];
   document.querySelectorAll('.tt-cell').forEach(el => {{
+    el.classList.remove('upcoming');
     const tp = el.dataset.type || '';
     const dst = el.dataset.dest || '';
     const hr = el.dataset.hour || '';
@@ -234,8 +263,26 @@ function refreshVisibility() {{
     const matchType = !activeType || tp === activeType;
     const hay = `${{hr}}:${{mn}} ${{dst}} ${{dName}} ${{tName}}`.toLowerCase();
     const matchSearch = !searchQuery || hay.includes(searchQuery);
-    el.classList.toggle('dimmed', !(matchType && matchSearch));
+    let matchClock = true;
+    if (simMinutes !== null) {{
+      const cellMin = parseOpMinutes(hr, mn);
+      if (cellMin !== null) {{
+        matchClock = cellMin >= simMinutes;
+        if (matchType && matchSearch && matchClock) {{
+          upcomingList.push({{ el, diff: cellMin - simMinutes, hr, mn, tName, dName }});
+        }}
+      }}
+    }}
+    el.classList.toggle('dimmed', !(matchType && matchSearch && matchClock));
   }});
+  if (simMinutes !== null && upcomingList.length > 0) {{
+    upcomingList.sort((a, b) => a.diff - b.diff);
+    upcomingList.slice(0, 3).forEach(item => item.el.classList.add('upcoming'));
+    const nxt = upcomingList[0];
+    insTitle.textContent = `Next: ${{nxt.hr}}:${{nxt.mn}} (in ${{nxt.diff}} min)`;
+    insMeta.textContent = `Type: ${{nxt.tName}}  ·  Bound for: ${{nxt.dName}}`;
+    ins.style.display = 'block';
+  }}
   document.querySelectorAll('.tt-train-col, .tt-dia-line').forEach(el => {{
     const tp = el.dataset.type || '';
     const tid = el.dataset.trainId || '';
@@ -261,10 +308,25 @@ searchBox.addEventListener('input', () => {{
   searchQuery = searchBox.value.trim().toLowerCase();
   refreshVisibility();
 }});
+clockTime.addEventListener('input', () => {{
+  const parts = clockTime.value.split(':');
+  simMinutes = parts.length === 2 ? parseOpMinutes(parts[0], parts[1]) : null;
+  refreshVisibility();
+}});
+document.getElementById('clockNow').onclick = () => {{
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  clockTime.value = `${{hh}}:${{mm}}`;
+  simMinutes = parseOpMinutes(hh, mm);
+  refreshVisibility();
+}};
 document.getElementById('resetFilter').onclick = () => {{
   activeType = null;
   searchQuery = '';
+  simMinutes = null;
   searchBox.value = '';
+  clockTime.value = '';
   applyFilter(null);
   ins.style.display = 'none';
 }};

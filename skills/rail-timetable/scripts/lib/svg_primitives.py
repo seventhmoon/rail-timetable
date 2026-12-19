@@ -101,6 +101,58 @@ def estimate_text_width(text: str, font_size: float, bold: bool = False, condens
     return total
 
 
+def _srgb_channel(c8: int) -> float:
+    c = c8 / 255.0
+    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def relative_luminance(hex_color: str) -> float:
+    """WCAG 2.1 relative luminance (0.0 black .. 1.0 white)."""
+    c = sanitize_color(hex_color, "#000000").lstrip("#")
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    if len(c) != 6:
+        return 0.0
+    r = _srgb_channel(int(c[0:2], 16))
+    g = _srgb_channel(int(c[2:4], 16))
+    b = _srgb_channel(int(c[4:6], 16))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(fg_hex: str, bg_hex: str) -> float:
+    """WCAG 2.1 contrast ratio (1.0 .. 21.0) between two hex colors."""
+    l1 = relative_luminance(fg_hex)
+    l2 = relative_luminance(bg_hex)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def fit_text(
+    text: str,
+    max_width: float,
+    base_size: float,
+    *,
+    min_size: float = 8.0,
+    bold: bool = False,
+    condensed: bool = False,
+) -> Tuple[str, float]:
+    """Fit text within `max_width` by scaling down font size (to `min_size`), then ellipsizing if needed."""
+    s = str(text or "")
+    if not s or max_width <= 0:
+        return s, base_size
+    est = estimate_text_width(s, base_size, bold=bold, condensed=condensed)
+    if est <= max_width:
+        return s, base_size
+    scaled = max(min_size, base_size * (max_width / est))
+    if estimate_text_width(s, scaled, bold=bold, condensed=condensed) <= max_width:
+        return s, round(scaled, 2)
+    # Ellipsize at min_size
+    trimmed = s
+    while len(trimmed) > 1 and estimate_text_width(trimmed + "…", min_size, bold=bold, condensed=condensed) > max_width:
+        trimmed = trimmed[:-1]
+    return trimmed + "…", min_size
+
+
 def luminance(hex_color: str) -> float:
     c = sanitize_color(hex_color, "#000000").lstrip("#")
     if len(c) == 3:

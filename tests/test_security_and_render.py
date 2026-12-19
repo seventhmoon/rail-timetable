@@ -20,9 +20,9 @@ from export_timetable import _clamp_scale, _sanitize_svg_for_browser  # noqa: E4
 from gtfs_timetable import extract_gtfs_timetable  # noqa: E402
 from lib.html_viewer import build_interactive_html  # noqa: E402
 from lib.presets import PRESETS  # noqa: E402
-from lib.svg_primitives import SvgCanvas, fmt, sanitize_color, sanitize_font_family  # noqa: E402
+from lib.svg_primitives import SvgCanvas, contrast_ratio, fit_text, fmt, sanitize_color, sanitize_font_family  # noqa: E402
 from render_timetable import compile_timetable  # noqa: E402
-from validate_timetable import validate_timetable_dict  # noqa: E402
+from validate_timetable import audit_contrast_warnings, validate_timetable_dict  # noqa: E402
 
 
 class TimetableSecurityTests(unittest.TestCase):
@@ -139,16 +139,44 @@ class TimetableSecurityTests(unittest.TestCase):
             spec = extract_gtfs_timetable(zpath, route_query="Test Line", stop_query="Origin", mode="station_matrix")
             self.assertEqual([h["hour"] for h in spec["hours"]], [23, 0])
 
+            # New v0.4.0 GTFS modes: headway_card, abfahrtsplan, departure_board all compile cleanly
+            for gmode in ("headway_card", "abfahrtsplan", "departure_board"):
+                gspec = extract_gtfs_timetable(zpath, route_query="Test Line", stop_query="Origin", mode=gmode)
+                errs, _ = validate_timetable_dict(gspec)
+                self.assertEqual(errs, [], f"GTFS mode {gmode} errors: {errs}")
+                gsvg, _ = compile_timetable(gspec)
+                ET.fromstring(gsvg)
+
             # Tight byte limit triggers zip-bomb protection cleanly
             with self.assertRaises(ValueError):
                 extract_gtfs_timetable(zpath, route_query="Test Line", max_member_bytes=10)
+
+    def test_fit_text_and_wcag_contrast_audit(self) -> None:
+        short, sz = fit_text("Tokyo", 200.0, 14.0)
+        self.assertEqual(short, "Tokyo")
+        self.assertEqual(sz, 14.0)
+
+        long_txt, sz2 = fit_text("Tottenham Court Road Interchange Station", 60.0, 14.0, min_size=9.0)
+        self.assertTrue(long_txt.endswith("…"))
+        self.assertEqual(sz2, 9.0)
+
+        self.assertGreater(contrast_ratio("#000000", "#FFFFFF"), 20.0)
+        self.assertLess(contrast_ratio("#CCCCCC", "#FFFFFF"), 2.0)
+
+        low_contrast_spec = {
+            "style": {"preset": "jr_east", "header_bg": "#FFFFFF", "header_text": "#DDDDDD"},
+            "layout": {"type": "station_matrix"},
+            "hours": [{"hour": 8, "departures": [{"minute": 10}]}],
+        }
+        a11y_warns = audit_contrast_warnings(low_contrast_spec)
+        self.assertTrue(any("low contrast" in w for w in a11y_warns))
 
 
 class AllPresetsAndExamplesRegressionTests(unittest.TestCase):
     def test_all_examples_and_39_presets_compile_to_valid_xml(self) -> None:
         ex_dir = REPO_ROOT / "skills" / "rail-timetable" / "examples"
         examples = sorted(ex_dir.glob("*.timetable.json"))
-        self.assertGreaterEqual(len(examples), 12)
+        self.assertGreaterEqual(len(examples), 13)
         self.assertEqual(len(PRESETS), 39)
 
         for p in examples:
@@ -160,6 +188,8 @@ class AllPresetsAndExamplesRegressionTests(unittest.TestCase):
             ET.fromstring(svg)
             html_doc = build_interactive_html(svg, spec, style)
             self.assertEqual(html_doc.lower().count("</script>"), 1)
+            self.assertIn("@media print", html_doc)
+            self.assertIn("clockTime", html_doc)
 
         layout_to_ex = {
             "station_matrix": ex_dir / "minatomirai-bashamichi-weekday.timetable.json",
