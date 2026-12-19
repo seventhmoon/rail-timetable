@@ -87,6 +87,10 @@ Run [`render_timetable.py`](./scripts/render_timetable.py):
 # Emit .svg, .html, .png (2x retina), and .pdf in one command:
 python3 <path/to/skill>/scripts/render_timetable.py <name>.timetable.json --all --scale 2.0
 
+# Emit image-only high-DPI PNG (ideal for photo-to-image requests; optional --aspect framing):
+python3 <path/to/skill>/scripts/render_timetable.py <name>.timetable.json \
+  --image-only --png <name>.png --scale 2.5 --aspect portrait
+
 # Or re-theme an existing timetable under any of the 29 Japanese company presets:
 python3 <path/to/skill>/scripts/render_timetable.py <name>.timetable.json --preset jr_west --svg <name>-jrwest.svg
 ```

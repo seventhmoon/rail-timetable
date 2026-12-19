@@ -30,9 +30,11 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -82,6 +84,64 @@ def compile_timetable(spec: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
     return (canvas.render(), style)
 
 
+ASPECT_PRESETS: Dict[str, float] = {
+    "portrait": 3.0 / 4.0,
+    "landscape": 4.0 / 3.0,
+    "square": 1.0,
+    "poster": 2.0 / 3.0,
+    "widescreen": 16.0 / 9.0,
+    "story": 9.0 / 16.0,
+}
+
+
+def parse_aspect_ratio(val: str) -> float:
+    s = val.strip().lower()
+    if s in ASPECT_PRESETS:
+        return ASPECT_PRESETS[s]
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)$", s)
+    if not m:
+        raise ValueError(f"Invalid --aspect '{val}'. Use portrait, landscape, square, poster, widescreen, story, or W:H.")
+    w, h = float(m.group(1)), float(m.group(2))
+    if w <= 0 or h <= 0 or (w / h) < 0.25 or (w / h) > 4.0:
+        raise ValueError("--aspect ratio must be within [0.25, 4.0].")
+    return w / h
+
+
+def apply_aspect_frame(svg_text: str, target_ratio: float, bg_color: str = "#FFFFFF") -> str:
+    m = re.search(
+        r'<svg([^>]*?)\bwidth="([0-9.]+)"([^>]*?)\bheight="([0-9.]+)"([^>]*?)\bviewBox="0 0 ([0-9.]+) ([0-9.]+)"([^>]*)>',
+        svg_text,
+    )
+    if not m:
+        return svg_text
+    w, h = float(m.group(2)), float(m.group(4))
+    if w <= 0 or h <= 0 or abs((w / h) - target_ratio) < 0.015:
+        return svg_text
+    new_w, new_h = (h * target_ratio, h) if (w / h) < target_ratio else (w, w / target_ratio)
+    dx, dy = 0.5 * (new_w - w), 0.5 * (new_h - h)
+    nw_s = f"{new_w:.2f}".rstrip("0").rstrip(".")
+    nh_s = f"{new_h:.2f}".rstrip("0").rstrip(".")
+    dx_s = f"{dx:.2f}".rstrip("0").rstrip(".")
+    dy_s = f"{dy:.2f}".rstrip("0").rstrip(".")
+    new_open = (
+        f'<svg{m.group(1)}width="{nw_s}"{m.group(3)}height="{nh_s}"'
+        f'{m.group(5)}viewBox="0 0 {nw_s} {nh_s}"{m.group(8)}>'
+    )
+    framed = svg_text[: m.start()] + new_open + svg_text[m.end() :]
+    bg_pattern = re.compile(r'(<rect id="canvas-bg"[^>]*/>)')
+    if bg_pattern.search(framed):
+        framed = bg_pattern.sub(
+            f'<rect id="canvas-bg" x="0" y="0" width="{nw_s}" height="{nh_s}" fill="{bg_color}"/>\n'
+            f'  <g id="aspect-frame" transform="translate({dx_s},{dy_s})">',
+            framed,
+            count=1,
+        )
+        idx_close = framed.rfind("</svg>")
+        if idx_close != -1:
+            framed = framed[:idx_close] + "  </g>\n" + framed[idx_close:]
+    return framed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Render a .timetable.json specification to clean SVG, interactive HTML, PNG, and/or PDF."
@@ -92,6 +152,16 @@ def main() -> int:
     parser.add_argument("--png", type=Path, help="Optional output high-DPI PNG path")
     parser.add_argument("--pdf", type=Path, help="Optional output vector PDF path")
     parser.add_argument("--all", action="store_true", help="Emit .svg, .html, .png, and .pdf side-by-side")
+    parser.add_argument(
+        "--image-only",
+        action="store_true",
+        help="Emit only the high-DPI PNG image (writes intermediate SVG to a temp folder)",
+    )
+    parser.add_argument(
+        "--aspect",
+        type=str,
+        help="Optional target frame aspect ratio without stretching vectors (portrait, landscape, square, poster, widescreen, story, or W:H)",
+    )
     parser.add_argument("--preset", choices=sorted(PRESETS.keys()), help="Override style.preset")
     parser.add_argument("--layout", choices=sorted(LAYOUT_TYPES), help="Override layout.type")
     parser.add_argument("--scale", type=float, default=2.0, help="PNG export scale factor (default: 2.0)")
@@ -100,6 +170,13 @@ def main() -> int:
     if not args.spec.exists():
         print(f"ERROR: Spec file not found: {args.spec}", file=sys.stderr)
         return 1
+    target_aspect: Optional[float] = None
+    if args.aspect:
+        try:
+            target_aspect = parse_aspect_ratio(args.aspect)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     try:
         raw_spec = json.loads(args.spec.read_text(encoding="utf-8"))
@@ -128,12 +205,27 @@ def main() -> int:
             break
     base_dir = args.spec.parent
 
+    svg_text, resolved_style = compile_timetable(spec)
+    if target_aspect is not None:
+        svg_text = apply_aspect_frame(svg_text, target_aspect, bg_color=resolved_style.get("background", "#FFFFFF"))
+
+    if args.image_only:
+        png_out = args.png or (base_dir / f"{stem}.png")
+        with tempfile.TemporaryDirectory(prefix="rail_timetable_") as tmpdir:
+            tmp_svg = Path(tmpdir) / f"{stem}.svg"
+            tmp_svg.write_text(svg_text, encoding="utf-8")
+            backend = export_png(tmp_svg, png_out, scale=args.scale)
+        print(
+            f"Exported PNG  -> {png_out} "
+            f"({args.scale}x via {backend}, preset='{resolved_style['preset']}', layout='{resolved_style['layout_type']}')"
+        )
+        return 0
+
     svg_out = args.svg or (base_dir / f"{stem}.svg")
     html_out = args.html or ((base_dir / f"{stem}.html") if args.all else None)
     png_out = args.png or ((base_dir / f"{stem}.png") if args.all else None)
     pdf_out = args.pdf or ((base_dir / f"{stem}.pdf") if args.all else None)
 
-    svg_text, resolved_style = compile_timetable(spec)
     svg_out.parent.mkdir(parents=True, exist_ok=True)
     svg_out.write_text(svg_text, encoding="utf-8")
     print(
