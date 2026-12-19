@@ -14,7 +14,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from lib.presets import LAYOUT_TYPES, PRESETS, resolve_style  # noqa: E402
-from lib.svg_primitives import parse_time_to_minutes  # noqa: E402
+from lib.svg_primitives import _UNSAFE_CSS_CHARS_RE, parse_time_to_minutes  # noqa: E402
 
 HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -95,6 +95,8 @@ def _validate_panel_hours(
                     # Allow raw single-kanji symbols even if not in destinations dict, just warn softly
                     pass
                 _check_color(dep.get("color"), f"{dctx}.color", errors)
+                _check_color(dep.get("mark_color"), f"{dctx}.mark_color", errors)
+                _check_color(dep.get("prefix_color"), f"{dctx}.prefix_color", errors)
             else:
                 errors.append(f"{dctx}: invalid departure entry '{dep}'.")
 
@@ -113,10 +115,46 @@ def validate_timetable_dict(spec: Dict[str, Any]) -> Tuple[List[str], List[str]]
         warnings.append(
             f"style.preset '{preset}' is not a built-in preset ({', '.join(sorted(PRESETS))}); falling back to 'jr_east'."
         )
-    for ck in ("background", "header_bg", "accent_color"):
-        _check_color(style_in.get(ck), f"style.{ck}", errors)
+    for ck in (
+        "background",
+        "header_bg",
+        "header_text",
+        "accent_color",
+        "weekday_tab_bg",
+        "weekday_tab_text",
+        "holiday_tab_bg",
+        "holiday_tab_text",
+        "row_even_bg",
+        "row_odd_bg",
+        "hour_bg",
+        "hour_holiday_bg",
+        "hour_text",
+        "grid_border",
+        "dia_grid_major",
+        "dia_grid_minor",
+        "dia_grid_hour",
+        "text_primary",
+        "text_secondary",
+    ):
+        cval = style_in.get(ck)
+        if cval not in (None, "transparent", "none"):
+            _check_color(cval, f"style.{ck}", errors)
+
+    for fk in ("font_family", "time_font_family"):
+        fval = style_in.get(fk)
+        if fval is not None and (not isinstance(fval, str) or _UNSAFE_CSS_CHARS_RE.search(fval)):
+            errors.append(f"style.{fk}: contains unsafe CSS characters.")
+
+    meta_in = spec.get("meta") or {}
+    if isinstance(meta_in, dict):
+        _check_color(meta_in.get("badge_color"), "meta.badge_color", errors)
 
     layout_in = spec.get("layout") or {}
+    for nk in ("cell_width", "row_height", "train_col_width", "station_row_height", "px_per_minute", "px_per_km", "min_station_gap"):
+        nval = layout_in.get(nk)
+        if nval is not None:
+            if not isinstance(nval, (int, float)) or isinstance(nval, bool) or nval <= 0 or nval > 2000:
+                errors.append(f"layout.{nk}: '{nval}' must be a positive number <= 2000.")
     ltype = layout_in.get("type")
     if ltype and ltype not in LAYOUT_TYPES:
         errors.append(f"layout.type '{ltype}' must be one of: {', '.join(sorted(LAYOUT_TYPES))}")

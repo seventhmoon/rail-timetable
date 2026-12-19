@@ -16,6 +16,7 @@ from .svg_primitives import (
     fmt,
     format_minutes_hhmm,
     parse_time_to_minutes,
+    sanitize_color,
 )
 
 
@@ -272,7 +273,7 @@ def render_train_diagram(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCanv
         tid = str(tr.get("id") or tr.get("number") or f"tr_{ti}")
         ttype = str(tr.get("type", "local"))
         tcfg = train_types.get(ttype) or {}
-        tcol = str(tr.get("color") or tcfg.get("color") or "#111827")
+        tcol = sanitize_color(tr.get("color") or tcfg.get("color"), "#111827")
         is_ltd = "ltd" in ttype or "特急" in str(tcfg.get("name", ""))
         is_exp = ttype not in ("local", "普通")
         sw = float(tr.get("stroke_width") or tcfg.get("stroke_width") or (2.8 if is_ltd else (2.2 if is_exp else 1.55)))
@@ -348,7 +349,7 @@ def render_train_diagram(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCanv
     for tid in used_types:
         tcfg = train_types.get(tid) or {}
         tname = tcfg.get("name", tid)
-        tcol = tcfg.get("color", "#111827")
+        tcol = sanitize_color(tcfg.get("color"), "#111827")
         is_ltd = "ltd" in tid or "特急" in str(tname)
         sw = 3.0 if is_ltd else (2.3 if tid != "local" else 1.6)
         dash = tcfg.get("dasharray", "")

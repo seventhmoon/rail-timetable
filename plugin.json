@@ -1,7 +1,7 @@
 {
   "name": "rail-timetable",
   "displayName": "Rail & Transit Timetable Designer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Designs and renders publication-grade railway, subway, and transit timetables in SVG, PDF, PNG, and interactive HTML — supporting Station Departure Wall Boards (駅時刻表, single & dual Weekday/Holiday posters), Line Jikokuhyo Tables (列車時刻表), and Train Operation Diagrams / Dia (ダイヤグラム) across 29 Japanese company presets.",
   "logo": "assets/logo.svg",
   "author": {

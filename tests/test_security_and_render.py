@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Zero-dependency security hardening and rendering regression test suite for `rail-timetable`."""
+
+from __future__ import annotations
+import json
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "skills" / "rail-timetable" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from export_timetable import _clamp_scale, _sanitize_svg_for_browser  # noqa: E402
+from gtfs_timetable import extract_gtfs_timetable  # noqa: E402
+from lib.html_viewer import build_interactive_html  # noqa: E402
+from lib.presets import PRESETS  # noqa: E402
+from lib.svg_primitives import SvgCanvas, fmt, sanitize_color, sanitize_font_family  # noqa: E402
+from render_timetable import compile_timetable  # noqa: E402
+from validate_timetable import validate_timetable_dict  # noqa: E402
+
+
+class TimetableSecurityTests(unittest.TestCase):
+    def test_svg_style_breakout_and_css_injection_blocked(self) -> None:
+        malicious_style = {
+            "background": "red;}</style><script>alert(1)</script>",
+            "font_family": "Inter; }</style><script>evil()</script><style>a{",
+            "time_font_family": "url(https://evil.example/f.woff)",
+        }
+        canvas = SvgCanvas(600, 400, malicious_style, title='TT"><script>alert(1)</script>')
+        svg = canvas.render()
+        root = ET.fromstring(svg)
+        scripts = [el for el in root.iter() if el.tag.endswith("script")]
+        self.assertEqual(scripts, [])
+        self.assertNotIn("<script>", svg.lower())
+        self.assertEqual(sanitize_font_family("url(https://evil.example/f.woff)"), "https://evil.example/f.woff)")
+        self.assertNotIn("url(", sanitize_font_family("url(https://evil.example/f.woff)").lower())
+        self.assertEqual(sanitize_color("expression(alert(1))", "#123456"), "#123456")
+
+    def test_fmt_handles_nan_and_infinity(self) -> None:
+        self.assertEqual(fmt(float("nan")), "0")
+        self.assertEqual(fmt(float("inf")), "0")
+        self.assertEqual(fmt(float("-inf")), "0")
+        self.assertEqual(fmt(-0.0), "0")
+
+    def test_html_viewer_blocks_script_breakout_and_enforces_csp(self) -> None:
+        xss = '</script><script>alert("xss")</script><!-- \u2028 \u2029 <img src=x onerror=alert(1)>'
+        spec = {
+            "meta": {
+                "station": f"Station {xss}",
+                "line": f"Line {xss}",
+                "default_destination": xss,
+            },
+            "style": {"preset": "jr_east", "accent_color": "red;background:url(evil)"},
+            "layout": {"type": "station_matrix"},
+            "train_types": {
+                "local": {"name": f"Local {xss}", "color": "javascript:alert(1)"},
+            },
+            "destinations": {"小": f"Odawara {xss}"},
+            "hours": [{"hour": 8, "departures": [{"minute": 15, "type": "local", "dest": "小"}]}],
+        }
+        svg, style = compile_timetable(spec)
+        html_doc = build_interactive_html(svg, spec, style)
+        self.assertIn("Content-Security-Policy", html_doc)
+        self.assertIn("default-src 'none'", html_doc)
+        # Must never allow premature </script> closure
+        self.assertEqual(html_doc.lower().count("</script>"), 1)
+        script_block = html_doc.split("<script>", 1)[1].split("</script>", 1)[0]
+        self.assertNotIn("\u2028", script_block)
+        self.assertNotIn("\u2029", script_block)
+        self.assertNotIn("background:url(evil)", html_doc)
+
+    def test_svg_exporter_strips_scripts_handlers_external_urls_and_xxe(self) -> None:
+        xxe_svg = '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>'
+        with self.assertRaises(ValueError):
+            _sanitize_svg_for_browser(xxe_svg)
+
+        dirty_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" onload="evil()">'
+            '<script>fetch("file:///etc/passwd")</script>'
+            '<foreignObject><iframe src="file:///etc/hosts"></iframe></foreignObject>'
+            '<image href="https://evil.example/beacon.png" width="10" height="10"/>'
+            '<a xlink:href="javascript:alert(1)"><rect width="10" height="10" onclick="evil()"/></a>'
+            '<use href="#local-symbol"/>'
+            "</svg>"
+        )
+        cleaned = _sanitize_svg_for_browser(dirty_svg)
+        self.assertNotIn("<script", cleaned.lower())
+        self.assertNotIn("foreignobject", cleaned.lower())
+        self.assertNotIn("onload=", cleaned.lower())
+        self.assertNotIn("onclick=", cleaned.lower())
+        self.assertNotIn("https://evil.example", cleaned)
+        self.assertNotIn("javascript:", cleaned.lower())
+        self.assertIn('href="#local-symbol"', cleaned)
+
+        with self.assertRaises(ValueError):
+            _clamp_scale(0.0)
+        with self.assertRaises(ValueError):
+            _clamp_scale(99.0)
+        with self.assertRaises(ValueError):
+            _clamp_scale(float("nan"))
+
+    def test_validator_rejects_css_injection_and_bad_dimensions(self) -> None:
+        bad = {
+            "style": {
+                "preset": "jr_east",
+                "row_odd_bg": "red;evil:1",
+                "font_family": "Arial; }</style><script>1</script>",
+            },
+            "layout": {"type": "station_matrix", "cell_width": -5},
+            "hours": [{"hour": 8, "departures": [{"minute": 10, "mark_color": "not-a-color"}]}],
+        }
+        errs, _ = validate_timetable_dict(bad)
+        self.assertGreaterEqual(len(errs), 4)
+
+    def test_gtfs_zip_bomb_protection_and_midnight_hour_ordering(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            zpath = Path(td) / "mini_gtfs.zip"
+            with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("__MACOSX/._routes.txt", "corrupt,binary,appledouble")
+                zf.writestr("routes.txt", "route_id,route_short_name,route_long_name,route_color\nR1,TL,Test Line,008940\n")
+                zf.writestr("trips.txt", "route_id,service_id,trip_id,trip_headsign,direction_id\nR1,W,T1,Central,0\nR1,W,T2,Central,0\n")
+                zf.writestr("stops.txt", "stop_id,stop_name\nS1,Origin Sta\nS2,Central Sta\n")
+                zf.writestr(
+                    "stop_times.txt",
+                    "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                    "T1,23:45:00,23:45:00,S1,1\n"
+                    "T1,23:58:00,23:58:00,S2,2\n"
+                    "T2,00:15:00,00:15:00,S1,1\n"
+                    "T2,00:28:00,00:28:00,S2,2\n",
+                )
+
+            # Normal extraction: hour 0 must sort AFTER hour 23!
+            spec = extract_gtfs_timetable(zpath, route_query="Test Line", stop_query="Origin", mode="station_matrix")
+            self.assertEqual([h["hour"] for h in spec["hours"]], [23, 0])
+
+            # Tight byte limit triggers zip-bomb protection cleanly
+            with self.assertRaises(ValueError):
+                extract_gtfs_timetable(zpath, route_query="Test Line", max_member_bytes=10)
+
+
+class AllPresetsAndExamplesRegressionTests(unittest.TestCase):
+    def test_all_examples_and_29_presets_compile_to_valid_xml(self) -> None:
+        ex_dir = REPO_ROOT / "skills" / "rail-timetable" / "examples"
+        examples = sorted(ex_dir.glob("*.timetable.json"))
+        self.assertGreaterEqual(len(examples), 6)
+
+        for p in examples:
+            spec = json.loads(p.read_text(encoding="utf-8"))
+            errs, warns = validate_timetable_dict(spec)
+            self.assertEqual(errs, [], f"{p.name} errors: {errs}")
+            self.assertEqual(warns, [], f"{p.name} warnings: {warns}")
+            svg, style = compile_timetable(spec)
+            ET.fromstring(svg)
+            html_doc = build_interactive_html(svg, spec, style)
+            self.assertEqual(html_doc.lower().count("</script>"), 1)
+
+        layout_to_ex = {
+            "station_matrix": ex_dir / "minatomirai-bashamichi-weekday.timetable.json",
+            "line_jikokuhyo": ex_dir / "tokaido-odoriko-jikokuhyo.timetable.json",
+            "train_diagram": ex_dir / "odakyu-morning-overtake-dia.timetable.json",
+        }
+        for pname, cfg in sorted(PRESETS.items()):
+            lt = cfg["default_layout"]
+            spec = json.loads(layout_to_ex[lt].read_text(encoding="utf-8"))
+            spec.setdefault("style", {})["preset"] = pname
+            spec.setdefault("layout", {})["type"] = lt
+            errs, warns = validate_timetable_dict(spec)
+            self.assertEqual(errs, [])
+            self.assertEqual(warns, [])
+            svg, _ = compile_timetable(spec)
+            ET.fromstring(svg)
+
+
+if __name__ == "__main__":
+    unittest.main()

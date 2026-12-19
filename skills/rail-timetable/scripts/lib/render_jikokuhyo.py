@@ -17,6 +17,7 @@ from .svg_primitives import (
     estimate_text_width,
     fmt,
     parse_time_to_minutes,
+    sanitize_color,
 )
 
 
@@ -215,7 +216,7 @@ def render_line_jikokuhyo(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCan
         tid = str(tr.get("id") or tr.get("number") or f"tr_{ti}")
         ttype = str(tr.get("type", "local"))
         tcfg = train_types.get(ttype) or {}
-        tcol = str(tr.get("color") or tcfg.get("color") or "#111827")
+        tcol = sanitize_color(tr.get("color") or tcfg.get("color"), "#111827")
         bstyle = str(tcfg.get("box_style", "filled" if ttype != "local" else "none")).lower()
         tlabel = str(tr.get("type_label") or tcfg.get("short") or tcfg.get("name") or ttype)
         # Keep badge text compact
@@ -368,7 +369,7 @@ def render_line_jikokuhyo(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCan
             tid = str(tr.get("id") or tr.get("number") or f"tr_{ti}")
             ttype = str(tr.get("type", "local"))
             tcfg = train_types.get(ttype) or {}
-            tcol = str(tr.get("color") or tcfg.get("color") or text_primary)
+            tcol = sanitize_color(tr.get("color") or tcfg.get("color"), text_primary)
             is_express = ttype not in ("local", "普通")
 
             tmap = tr.get("times") or tr.get("stops") or {}
@@ -391,7 +392,7 @@ def render_line_jikokuhyo(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCan
                     cell_val = ".."
 
             v = cell_val.strip()
-            g_attr = f'class="tt-train-col" data-train-id="{esc(tid)}" data-station-id="{esc(sid)}"'
+            g_attr = f'class="tt-train-col" data-train-id="{esc(tid)}" data-type="{esc(ttype)}" data-station-id="{esc(sid)}"'
 
             if v in ("ﾚ", "レ", "pass", "skip"):
                 # Authentic crisp vector Jikokuhyo `ﾚ` check-hook pass glyph!
@@ -423,7 +424,7 @@ def render_line_jikokuhyo(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCan
                 fc_c = tcol if is_express else text_primary
                 canvas.add(
                     "cells",
-                    f'<text class="tt-min tt-train-col" data-train-id="{esc(tid)}" data-station-id="{esc(sid)}" '
+                    f'<text class="tt-min tt-train-col" data-train-id="{esc(tid)}" data-type="{esc(ttype)}" data-station-id="{esc(sid)}" '
                     f'x="{fmt(ccx)}" y="{fmt(ccy + 4.2)}" text-anchor="middle" '
                     f'font-size="11.6" font-weight="{fw_c}" fill="{esc(fc_c)}">{esc(v)}</text>',
                 )

@@ -1,23 +1,39 @@
 """Standalone zero-CDN Interactive HTML Timetable Viewer (`html_viewer.py`).
 
-Features:
-  - Clickable Train-Type & Destination filter pills (dims non-matching departures or Dia lines!)
-  - Instant search / filter by destination, train name, or hour
-  - Hover & click inspector card showing full decoded departure details (HH:MM, full Train Type,
-    decoded Destination name, Attention Marks, or complete Jikokuhyo stopping schedule!)
-  - Smooth pan/zoom & fit-to-screen controls
+Security & UX features:
+  - Strict Content-Security-Policy (blocks all outbound network / external script execution)
+  - XSS-hardened `<script>` JSON serialization (`safe_json_for_script`) & hex color sanitization
+  - Clickable Train-Type filter pills across Station Matrix, Jikokuhyo, and Dia views
+  - Instant search box (filter by destination, hour, train number, or train name)
+  - Clean SVG download button & hover inspector card
 """
 
 from __future__ import annotations
 import html
-import json
 from typing import Any, Dict, List
+
+from .svg_primitives import safe_json_for_script, sanitize_color
 
 
 def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str, Any]) -> str:
     meta = spec.get("meta") or {}
-    title = meta.get("title") or f"{meta.get('station', '')} {meta.get('line', '')} Timetable".strip() or "Interactive Railway Timetable"
-    subtitle = " · ".join([x for x in (meta.get("line", ""), meta.get("direction", ""), meta.get("day_type", ""), meta.get("effective_date", "")) if x])
+    title = (
+        meta.get("title")
+        or f"{meta.get('station', '')} {meta.get('line', '')} Timetable".strip()
+        or "Interactive Railway Timetable"
+    )
+    subtitle = " · ".join(
+        [
+            str(x)
+            for x in (
+                meta.get("line", ""),
+                meta.get("direction", ""),
+                meta.get("day_type", ""),
+                meta.get("effective_date", ""),
+            )
+            if x
+        ]
+    )
 
     layout_type = style.get("layout_type", "station_matrix")
     train_types = spec.get("train_types") or {}
@@ -27,45 +43,59 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
     type_pills: List[Dict[str, str]] = []
     for tid, cfg in train_types.items():
         if isinstance(cfg, dict):
-            type_pills.append({"id": tid, "name": cfg.get("name", tid), "color": cfg.get("color", "#334155")})
+            type_pills.append(
+                {
+                    "id": str(tid),
+                    "name": str(cfg.get("name", tid)),
+                    "color": sanitize_color(cfg.get("color"), "#334155"),
+                }
+            )
 
     trains_lookup: Dict[str, Dict[str, Any]] = {}
-    st_names = {st["id"]: st.get("name", st["id"]) for st in (spec.get("stations") or []) if isinstance(st, dict) and st.get("id")}
+    st_names = {
+        str(st["id"]): str(st.get("name", st["id"]))
+        for st in (spec.get("stations") or [])
+        if isinstance(st, dict) and st.get("id")
+    }
     for tr in spec.get("trains") or []:
         tid = str(tr.get("id") or tr.get("number") or "")
         if tid:
             stops_preview = []
             for sid, tv in (tr.get("times") or tr.get("stops") or {}).items():
-                if isinstance(tv, dict):
-                    ts = tv.get("dep") or tv.get("arr") or ""
-                else:
-                    ts = str(tv)
+                ts = (tv.get("dep") or tv.get("arr") or "") if isinstance(tv, dict) else str(tv)
                 if ts and ts not in ("ﾚ", "レ", "pass", "..", "・・"):
                     stops_preview.append(f"{st_names.get(sid, sid)} {ts}")
             trains_lookup[tid] = {
-                "number": tr.get("number", ""),
-                "name": tr.get("name", ""),
-                "type": (train_types.get(tr.get("type", ""), {}) or {}).get("name", tr.get("type", "Local")),
+                "number": str(tr.get("number", "")),
+                "name": str(tr.get("name", "")),
+                "type": str((train_types.get(tr.get("type", ""), {}) or {}).get("name", tr.get("type", "Local"))),
                 "stops": " → ".join(stops_preview[:8]) + (" …" if len(stops_preview) > 8 else ""),
             }
 
-    payload_json = json.dumps(
+    inline_svg = svg_text
+    if inline_svg.lstrip().startswith("<?xml"):
+        inline_svg = inline_svg.split("?>", 1)[1].lstrip()
+
+    payload_json = safe_json_for_script(
         {
             "layout": layout_type,
-            "trainTypes": {k: v if isinstance(v, dict) else {"name": str(v)} for k, v in train_types.items()},
-            "destinations": destinations,
-            "symbols": symbols,
+            "trainTypes": {
+                str(k): ({"name": str(v.get("name", k))} if isinstance(v, dict) else {"name": str(v)})
+                for k, v in train_types.items()
+            },
+            "destinations": {str(k): str(v) for k, v in destinations.items()},
+            "symbols": {str(k): str(v) for k, v in symbols.items()},
             "trains": trains_lookup,
-            "defaultDest": meta.get("default_destination", ""),
-        },
-        ensure_ascii=False,
+            "defaultDest": str(meta.get("default_destination", "")),
+        }
     )
 
+    accent_safe = sanitize_color(style.get("accent_color"), "#008940")
+
     pills_html = "".join(
-        f'<button class="pill" data-filter-type="{html.escape(p["id"])}" '
-        f'style="--c:{html.escape(p["color"])}">'
-        f'<span class="swatch" style="background:{html.escape(p["color"])}"></span>'
-        f'{html.escape(p["name"])}</button>'
+        f'<button class="pill" data-filter-type="{html.escape(p["id"], quote=True)}">'
+        f'<span class="swatch" style="background:{p["color"]}"></span>'
+        f'{html.escape(p["name"], quote=True)}</button>'
         for p in type_pills
     )
 
@@ -74,7 +104,8 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(title)}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;">
+<title>{html.escape(str(title), quote=True)}</title>
 <style>
   :root {{
     --bg: #0f172a;
@@ -82,7 +113,7 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
     --border: #334155;
     --text: #f8fafc;
     --muted: #94a3b8;
-    --accent: {html.escape(style.get("accent_color", "#008940"))};
+    --accent: {accent_safe};
   }}
   * {{ box-sizing: border-box; }}
   body {{
@@ -92,11 +123,16 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
   }}
   header {{
     background: var(--bg); color: var(--text); padding: 10px 18px;
-    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
     border-bottom: 3px solid var(--accent); z-index: 10;
   }}
   .brand h1 {{ margin: 0; font-size: 16px; font-weight: 800; }}
   .brand p {{ margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }}
+  .search-in {{
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; width: 180px; outline: none;
+  }}
+  .search-in:focus {{ border-color: #38bdf8; }}
   .controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }}
   .pill {{
     background: var(--panel); color: var(--text); border: 1px solid var(--border);
@@ -134,19 +170,21 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
 <body>
 <header>
   <div class="brand">
-    <h1>{html.escape(title)}</h1>
-    <p>{html.escape(subtitle)}</p>
+    <h1>{html.escape(str(title), quote=True)}</h1>
+    <p>{html.escape(subtitle, quote=True)}</p>
   </div>
+  <input id="searchBox" class="search-in" type="text" placeholder="Filter dest / train / hour..." autocomplete="off">
   <div class="controls">
     {pills_html}
-    <button class="btn" id="resetFilter">All Trains</button>
+    <button class="btn" id="resetFilter">All</button>
     <button class="btn" id="zoomOut">−</button>
     <button class="btn" id="zoomReset">100%</button>
     <button class="btn" id="zoomIn">+</button>
+    <button class="btn" id="dlSvg">SVG ↓</button>
   </div>
 </header>
 <div id="viewport">
-  <div id="stage">{svg_text}</div>
+  <div id="stage">{inline_svg}</div>
 </div>
 <div id="inspector">
   <div class="ins-title" id="insTitle"></div>
@@ -156,10 +194,13 @@ def build_interactive_html(svg_text: str, spec: Dict[str, Any], style: Dict[str,
 const DATA = {payload_json};
 let scale = 1.0;
 let activeType = null;
+let searchQuery = '';
 const stage = document.getElementById('stage');
+const svgEl = stage.querySelector('svg');
 const ins = document.getElementById('inspector');
 const insTitle = document.getElementById('insTitle');
 const insMeta = document.getElementById('insMeta');
+const searchBox = document.getElementById('searchBox');
 
 function setZoom(z) {{
   scale = Math.max(0.4, Math.min(3.0, z));
@@ -170,23 +211,63 @@ document.getElementById('zoomIn').onclick = () => setZoom(scale + 0.15);
 document.getElementById('zoomOut').onclick = () => setZoom(scale - 0.15);
 document.getElementById('zoomReset').onclick = () => setZoom(1.0);
 
+document.getElementById('dlSvg').onclick = () => {{
+  const clone = svgEl.cloneNode(true);
+  clone.querySelectorAll('.dimmed').forEach(el => el.classList.remove('dimmed'));
+  const blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\\n' + clone.outerHTML], {{type: 'image/svg+xml'}});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'timetable.svg';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}};
+
+function refreshVisibility() {{
+  document.querySelectorAll('.tt-cell').forEach(el => {{
+    const tp = el.dataset.type || '';
+    const dst = el.dataset.dest || '';
+    const hr = el.dataset.hour || '';
+    const mn = el.dataset.minute || '';
+    const dName = dst ? (DATA.destinations[dst] || dst) : (DATA.defaultDest || '');
+    const tName = (DATA.trainTypes[tp] && DATA.trainTypes[tp].name) || tp;
+    const matchType = !activeType || tp === activeType;
+    const hay = `${{hr}}:${{mn}} ${{dst}} ${{dName}} ${{tName}}`.toLowerCase();
+    const matchSearch = !searchQuery || hay.includes(searchQuery);
+    el.classList.toggle('dimmed', !(matchType && matchSearch));
+  }});
+  document.querySelectorAll('.tt-train-col, .tt-dia-line').forEach(el => {{
+    const tp = el.dataset.type || '';
+    const tid = el.dataset.trainId || '';
+    const info = DATA.trains[tid] || {{}};
+    const matchType = !activeType || !tp || tp === activeType;
+    const hay = `${{tid}} ${{info.number || ''}} ${{info.name || ''}} ${{info.type || ''}} ${{info.stops || ''}}`.toLowerCase();
+    const matchSearch = !searchQuery || hay.includes(searchQuery);
+    el.classList.toggle('dimmed', !(matchType && matchSearch));
+  }});
+}}
+
 function applyFilter(typeId) {{
   activeType = (activeType === typeId) ? null : typeId;
   document.querySelectorAll('.pill[data-filter-type]').forEach(b => {{
     b.classList.toggle('active', b.dataset.filterType === activeType);
   }});
-  document.querySelectorAll('.tt-cell, .tt-dia-line').forEach(el => {{
-    if (!activeType) {{
-      el.classList.remove('dimmed');
-    }} else {{
-      el.classList.toggle('dimmed', el.dataset.type !== activeType);
-    }}
-  }});
+  refreshVisibility();
 }}
 document.querySelectorAll('.pill[data-filter-type]').forEach(b => {{
   b.onclick = () => applyFilter(b.dataset.filterType);
 }});
-document.getElementById('resetFilter').onclick = () => {{ activeType = null; applyFilter(null); ins.style.display = 'none'; }};
+searchBox.addEventListener('input', () => {{
+  searchQuery = searchBox.value.trim().toLowerCase();
+  refreshVisibility();
+}});
+document.getElementById('resetFilter').onclick = () => {{
+  activeType = null;
+  searchQuery = '';
+  searchBox.value = '';
+  applyFilter(null);
+  ins.style.display = 'none';
+}};
 
 document.querySelectorAll('.tt-cell').forEach(el => {{
   el.addEventListener('mouseenter', () => {{

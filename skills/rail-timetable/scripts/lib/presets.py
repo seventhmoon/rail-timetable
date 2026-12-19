@@ -721,8 +721,33 @@ PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 
+from .svg_primitives import sanitize_color, sanitize_font_family
+
+_STYLE_COLOR_KEYS = {
+    "background",
+    "header_bg",
+    "header_text",
+    "accent_color",
+    "weekday_tab_bg",
+    "weekday_tab_text",
+    "holiday_tab_bg",
+    "holiday_tab_text",
+    "row_even_bg",
+    "row_odd_bg",
+    "hour_bg",
+    "hour_holiday_bg",
+    "hour_text",
+    "grid_border",
+    "dia_grid_major",
+    "dia_grid_minor",
+    "dia_grid_hour",
+    "text_primary",
+    "text_secondary",
+}
+
+
 def resolve_style(spec: Dict[str, Any]) -> Dict[str, Any]:
-    """Merge preset tokens with user style & layout overrides."""
+    """Merge preset tokens with user style & layout overrides (with defense-in-depth CSS/color sanitization)."""
     style_in = spec.get("style") or {}
     preset_name = style_in.get("preset", "jr_east")
     if preset_name not in PRESETS:
@@ -731,7 +756,12 @@ def resolve_style(spec: Dict[str, Any]) -> Dict[str, Any]:
     merged["preset"] = preset_name
     for k, v in style_in.items():
         if v is not None:
-            merged[k] = v
+            if k in _STYLE_COLOR_KEYS:
+                merged[k] = sanitize_color(v, merged.get(k, "#111827"))
+            elif k in ("font_family", "time_font_family"):
+                merged[k] = sanitize_font_family(v, merged.get(k, "sans-serif"))
+            else:
+                merged[k] = v
     layout_in = spec.get("layout") or {}
     if "type" not in layout_in:
         merged["layout_type"] = merged["default_layout"]

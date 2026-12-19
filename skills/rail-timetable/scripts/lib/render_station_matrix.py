@@ -18,6 +18,7 @@ from .svg_primitives import (
     esc,
     estimate_text_width,
     fmt,
+    sanitize_color,
 )
 
 
@@ -86,11 +87,11 @@ def _draw_departure_cell(
     dest = str(dep.get("dest", "") or "")
     train_lbl = str(dep.get("label") or dep.get("train_label") or tcfg.get("short") or "")
     mark = str(dep.get("mark", "") or "")
-    mark_color = str(dep.get("mark_color") or "")
+    mark_color = sanitize_color(dep.get("mark_color"), "") if dep.get("mark_color") else ""
     prefix = str(dep.get("prefix", "") or "")
-    prefix_color = str(dep.get("prefix_color") or "#DC2626")
+    prefix_color = sanitize_color(dep.get("prefix_color"), "#DC2626")
     note_bottom = str(dep.get("bottom", "") or "")
-    color = str(dep.get("color") or tcfg.get("color") or "#111827")
+    color = sanitize_color(dep.get("color") or tcfg.get("color"), "#111827")
     box_style = str(dep.get("box_style") or tcfg.get("box_style") or "none").lower()
     is_italic = bool(dep.get("italic") or dep.get("non_daily"))
     underline = bool(dep.get("underline", style.get("underline_minutes", False))) and box_style == "none"
@@ -103,7 +104,7 @@ def _draw_departure_cell(
 
     # Non-stop passing dash (e.g. Minatomirai Bashamichi F-Liner passing mark `—`)
     if dep.get("pass"):
-        pcol = str(dep.get("color") or tcfg.get("color") or "#EA580C")
+        pcol = sanitize_color(dep.get("color") or tcfg.get("color"), "#EA580C")
         canvas.add(
             "cells",
             f'<g {data_attrs}>'
@@ -286,10 +287,13 @@ def render_station_matrix(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCan
                 seen_hr.add(hr)
                 all_hours_ordered.append(hr)
             hmap[hr] = [_normalize_departure(d) for d in (hrow.get("departures") or [])]
-        is_hol = bool(
-            rp.get("is_holiday")
-            or any(k in str(rp.get("day_type", "")).lower() for k in ("休", "日曜", "holiday", "saturday", "weekend"))
-        )
+        if "is_holiday" in rp and rp["is_holiday"] is not None:
+            is_hol = bool(rp["is_holiday"])
+        else:
+            is_hol = any(
+                k in str(rp.get("day_type", "")).lower()
+                for k in ("休", "日曜", "holiday", "saturday", "weekend")
+            )
         panels.append(
             {
                 "id": pid,
@@ -664,7 +668,7 @@ def render_station_matrix(spec: Dict[str, Any], style: Dict[str, Any]) -> SvgCan
         cx_acc = 0.0
         for tid, cfg in type_items:
             tname = cfg.get("name", tid)
-            tcol = cfg.get("color", "#111827")
+            tcol = sanitize_color(cfg.get("color"), "#111827")
             bstyle = str(cfg.get("box_style", "none")).lower()
             iw = estimate_text_width(tname, 9.4, bold=True) + 54.0
             if cx_acc > 0 and cx_acc + iw > avail_leg_w:

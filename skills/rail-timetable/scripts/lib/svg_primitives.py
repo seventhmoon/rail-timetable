@@ -1,7 +1,9 @@
-"""Core SVG builder, typography metrics, railway time math, and station badge primitives."""
+"""Core SVG builder, sanitization helpers, typography metrics, railway time math, and badges."""
 
 from __future__ import annotations
 import html
+import json
+import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -16,12 +18,49 @@ LAYER_ORDER = [
     "legend",
 ]
 
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_UNSAFE_CSS_CHARS_RE = re.compile(r"[<>{};\\@`]|url\s*\(", re.IGNORECASE)
+
 
 def esc(text: Any) -> str:
     return html.escape(str(text if text is not None else ""), quote=True)
 
 
+def sanitize_color(val: Any, fallback: str = "#111827") -> str:
+    """Strictly allow only #RGB, #RRGGBB, 'transparent', or 'none' to prevent CSS/attribute injection."""
+    if not isinstance(val, str):
+        return fallback
+    s = val.strip()
+    if s in ("transparent", "none"):
+        return s
+    if _HEX_COLOR_RE.match(s):
+        return s
+    return fallback
+
+
+def sanitize_font_family(val: Any, fallback: str = "sans-serif") -> str:
+    """Sanitize CSS font-family value before embedding in <style> blocks."""
+    if not isinstance(val, str) or not val.strip():
+        return fallback
+    cleaned = _UNSAFE_CSS_CHARS_RE.sub("", val).strip()
+    return cleaned or fallback
+
+
+def safe_json_for_script(data: Any) -> str:
+    """Serialize data to JSON safe for embedding directly inside HTML <script> tags (prevents </script> & <!-- XSS)."""
+    raw = json.dumps(data, ensure_ascii=False)
+    return (
+        raw.replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 def fmt(val: float) -> str:
+    if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(val):
+        return "0"
     s = f"{val:.2f}"
     if "." in s:
         s = s.rstrip("0").rstrip(".")
@@ -63,7 +102,7 @@ def estimate_text_width(text: str, font_size: float, bold: bool = False, condens
 
 
 def luminance(hex_color: str) -> float:
-    c = hex_color.lstrip("#")
+    c = sanitize_color(hex_color, "#000000").lstrip("#")
     if len(c) == 3:
         c = "".join(ch * 2 for ch in c)
     if len(c) != 6:
@@ -89,6 +128,8 @@ def parse_time_to_minutes(t_str: str, rollover_hour: int = 3) -> Optional[float]
     hh = int(m.group(1))
     mm = int(m.group(2))
     ss = int(m.group(3) or 0)
+    if mm > 59 or ss > 59 or hh > 29:
+        return None
     if hh < rollover_hour:
         hh += 24
     return hh * 60.0 + mm + ss / 60.0
@@ -118,8 +159,8 @@ class SvgCanvas:
     """Deterministic layered SVG document builder for publication-grade timetables."""
 
     def __init__(self, width: float, height: float, style: Dict[str, Any], title: str = "Railway Timetable") -> None:
-        self.width = float(width)
-        self.height = float(height)
+        self.width = max(100.0, min(16384.0, float(width)))
+        self.height = max(100.0, min(16384.0, float(height)))
         self.style = style
         self.title = title
         self.defs: List[str] = []
@@ -136,9 +177,9 @@ class SvgCanvas:
     def render(self) -> str:
         w = fmt(self.width)
         h = fmt(self.height)
-        bg = self.style.get("background", "#FFFFFF")
-        ff = self.style.get("font_family", "sans-serif")
-        tff = self.style.get("time_font_family", ff)
+        bg = sanitize_color(self.style.get("background"), "#FFFFFF")
+        ff = sanitize_font_family(self.style.get("font_family"), "sans-serif")
+        tff = sanitize_font_family(self.style.get("time_font_family"), ff)
 
         lines: List[str] = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">',
@@ -181,6 +222,7 @@ def draw_station_header_badge(
     """Draw an authentic Japanese station numbering badge (MM04, JT03, G09, M16) and return its width."""
     if not code:
         return 0.0
+    color = sanitize_color(color, "#008940")
     prefix, num = split_station_code(code)
 
     if badge_style == "circle_ring":
